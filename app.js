@@ -24,6 +24,7 @@
     check: 'M5 12.500l4.500 4.500L19 7.500',
     home: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z', plus: 'M12 5v14M5 12h14', search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l4 4',
     users: 'M9 5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM3 20c0-3.5 2.500-5 6-5s6 1.500 6 5M16 5.500a3.500 3.500 0 0 1 0 6.500M17.500 15.300c2.200.6 3.500 2 3.500 4.700',
+    help: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM9.800 9.800a2.300 2.300 0 1 1 3.400 2c-.8.500-1.200.9-1.200 1.700M12 16.500v.01', refresh: 'M19 12a7 7 0 1 1-2-5M19 4v4h-4',
     userplus: 'M9 5a3.500 3.500 0 1 0 0 7 3.500 3.500 0 0 0 0-7zM3 20c0-3.500 2.500-5 6-5s6 1.500 6 5M19 8v6M16 11h6',
     edit: 'M5 19l1-4L16.500 4.500l3 3L9 18zM14.500 6.500l3 3', cake: 'M4 20v-8h16v8zM4 16c2 1.500 3.500 1.500 5 0s3.500-1.500 5 0 4 1.500 6 0M12 12V8M12 5v.01',
     calendar: 'M5 6h14v14H5zM5 10h14M9 3v4M15 3v4', alert: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 8v5M12 16v.01',
@@ -35,6 +36,10 @@
   let view = { name: 'home' };
   let filter = { text: '', activity: 'Active', stage: '', due: false };
   let draft = null;
+  let postDraft = null;
+  let homeShow = 'all';
+  let postShow = 'Prayer request';
+  let notice = '';
   let busy = false;
 
   // ── Small helpers. Text always goes in as text nodes, never as HTML. ──
@@ -97,6 +102,7 @@
     return null;
   }
   const person = (id) => data.people.find((p) => p.id === id);
+  const isLeader = () => data.role !== 'member';
   const isCurrent = (p) => p.details.Activity === 'Active' || p.details.Activity === 'Inconsistent';
 
   let toastTimer;
@@ -155,6 +161,7 @@
     clearTimeout(slow);
     if (r.ok) {
       data = r.data;
+      notice = r.notice || '';
       if (tg && tg.HapticFeedback && initData) tg.HapticFeedback.notificationOccurred('success');
       cover(doneLabel, true);
       await wait(700);
@@ -174,6 +181,8 @@
   }
   function go(next) {
     toastBox.textContent = '';
+    if (notice) toast(notice);
+    notice = '';
     view = next;
     render();
     window.scrollTo(0, 0);
@@ -181,16 +190,19 @@
   }
   function back() {
     if (busy) return;
-    go(view.name === 'edit' ? { name: 'profile', id: view.id, from: view.from } : { name: view.from || 'people' });
+    go(view.name === 'edit' ? { name: 'profile', id: view.id, from: view.from } : { name: view.from || 'home' });
   }
   function render() {
-    const screens = { home, people, profile, add, edit };
+    const screens = { home, people, profile, add, edit, posts, post, newPost };
     main.replaceChildren(...screens[view.name]().filter(Boolean));
     nav.hidden = false;
-    nav.replaceChildren(...[['home', 'Home', 'home'], ['add', 'Add update', 'plus'], ['people', 'People', 'users']].map(([name, label, pic]) =>
-      h('button', { type: 'button', 'aria-current': view.name === name ? 'page' : null, onclick: () => { if (name === 'add') startDraft(''); go({ name }); } }, icon(pic), label)));
-    if (tg && tg.BackButton && initData) tg.BackButton[view.name === 'profile' || view.name === 'edit' ? 'show' : 'hide']();
+    const tabs = [['home', 'Home', 'home'], data.posts && ['posts', 'Prayer & Q&A', 'heart'], isLeader() && ['add', 'Add update', 'plus'], isLeader() && ['people', 'People', 'users']].filter(Boolean);
+    const at = view.name === 'post' || view.name === 'newPost' ? 'posts' : view.name;
+    nav.replaceChildren(...tabs.map(([name, label, pic]) =>
+      h('button', { type: 'button', 'aria-current': at === name ? 'page' : null, onclick: () => { if (name === 'add') startDraft(''); go({ name }); } }, icon(pic), label)));
+    if (tg && tg.BackButton && initData) tg.BackButton[['profile', 'edit', 'post', 'newPost'].includes(view.name) ? 'show' : 'hide']();
   }
+  const backButton = () => !initData && h('p', {}, h('button', { class: 'small', type: 'button', onclick: back }, 'Back'));
   const avatar = (p) => {
     const words = p.name.trim().split(/\s+/);
     const letters = [words[0], words.length > 1 ? words[words.length - 1] : ''].map((w) => Array.from(w)[0] || '').join('');
@@ -216,6 +228,34 @@
   }
 
   function home() {
+    const leads = isLeader();
+    const filters = [['all', 'All'], leads && ['checkins', 'Check-ins'], leads && ['followups', 'Follow-ups'], data.posts && ['prayer', 'Prayer'], data.posts && ['questions', 'Questions'], ['birthdays', 'Birthdays']].filter(Boolean);
+    const show = (name) => homeShow === 'all' || homeShow === name;
+    return [
+      h('h1', { class: 'tight' }, 'Hi ' + data.leader),
+      h('p', { class: 'muted' }, WEEKDAYS[weekday(data.today)] + ', ' + niceDate(data.today)),
+      choices('Show on Home', filters, homeShow, (v) => { homeShow = v; render(); main.querySelector('[aria-pressed=true]').focus({ preventScroll: true }); }),
+    ].concat(leads ? pastoral(show) : [],
+      data.posts && show('prayer') ? postSection('Prayer request', 'Prayer requests', 'No prayer requests right now.') : [],
+      data.posts && show('questions') ? postSection('Question', 'Questions', 'No open questions.') : [],
+      show('birthdays') ? birthdays() : []);
+  }
+  function postSection(type, title, empty) {
+    const all = data.posts.filter((p) => p.type === type && p.status === 'Open');
+    const shown = homeShow === 'all' ? all.slice(0, 3) : all;
+    return [h('h2', {}, title), all.length ? h('div', {}, shown.map(postCard)) : h('div', { class: 'empty' }, empty),
+      all.length > shown.length && h('p', { class: 'after' }, h('button', { class: 'small', type: 'button', onclick: () => { postShow = type; go({ name: 'posts' }); } }, 'See all ' + all.length))];
+  }
+  function birthdays() {
+    const near = (list_) => list_.map((x) => Object.assign(x, { b: nextBirthday(x.p) })).filter((x) => x.b && daysFrom(x.b.date) <= 14).sort((a, b) => a.b.date.localeCompare(b.b.date));
+    const when = (b) => h('span', { class: 'when' }, daysFrom(b.date) < 2 ? relative(b.date) : 'In ' + daysFrom(b.date) + ' days');
+    const rows = isLeader()
+      ? near(data.people.filter(isCurrent).map((p) => ({ p }))).map(({ p, b }) => personRow(p, [b.turning && 'Turns ' + b.turning, p.details['Birthday Cake']].filter(Boolean).join(' · '), '', when(b)))
+      : near(data.birthdays.map((p) => ({ p }))).map(({ p, b }) => h('div', { class: 'row' }, avatar(p), h('span', { class: 'grow' }, p.name, h('span', { class: 'sub' }, p.birthday.day + ' ' + MONTHS[p.birthday.month - 1])), when(b)));
+    return [h('h2', {}, 'Birthdays'), list(rows, 'None in the next 14 days.')];
+  }
+  /** Check-ins and follow-ups, for leaders. */
+  function pastoral(show) {
     const off = (p) => p.details['Work Schedule / Off Days'];
     const byDue = (state) => data.people.filter((p) => p.state === state).sort((a, b) => a.due.localeCompare(b.due) || a.name.localeCompare(b.name));
     const overdue = byDue('Overdue');
@@ -224,31 +264,151 @@
     const due = overdue.concat(week);
     const shown = view.all ? due : due.slice(0, 6);
     const follow = data.updates.filter((u) => u.followUp && u.followUpStatus !== 'Done' && person(u.id)).sort((a, b) => a.followUp.localeCompare(b.followUp));
-    const bdays = data.people.filter(isCurrent).map((p) => ({ p, b: nextBirthday(p) })).filter((x) => x.b && daysFrom(x.b.date) <= 14).sort((a, b) => a.b.date.localeCompare(b.b.date));
     const dueText = (p) => {
       const n = p.due ? -daysFrom(p.due) : 0;
       return [n > 0 ? n + (n === 1 ? ' day' : ' days') + ' overdue' : p.due ? 'Due ' + soon(p.due) : p.state, off(p)].filter(Boolean).join(' · ');
     };
     const stat = (n, label, tone) => h('div', { class: 'stat' }, h('b', { class: n ? tone : '' }, n), h('span', {}, label));
     return [
-      h('h1', { class: 'tight' }, 'Hi ' + data.leader),
-      h('p', { class: 'muted' }, WEEKDAYS[weekday(data.today)] + ', ' + niceDate(data.today)),
-      h('div', { class: 'stats' }, stat(overdue.length, 'Overdue', 'red'), stat(week.length, 'This week', 'amber'), stat(follow.length, follow.length === 1 ? 'Follow-up' : 'Follow-ups', '')),
+      homeShow === 'all' && h('div', { class: 'stats' }, stat(overdue.length, 'Overdue', 'red'), stat(week.length, 'This week', 'amber'), stat(follow.length, follow.length === 1 ? 'Follow-up' : 'Follow-ups', '')),
+    ].concat(!show('checkins') ? [] : [
       h('h2', {}, 'Check in with'),
       list(shown.map((p) => checkInRow(p, dueText(p), p.state === 'Overdue' ? 'red' : '')), 'No check-ins due this week.'),
       due.length > shown.length && h('p', { class: 'after' }, h('button', { class: 'small', type: 'button', onclick: () => { view.all = true; render(); } }, 'Show all ' + due.length)),
       never.length > 0 && h('details', { class: 'fold', open: !!view.never, ontoggle: (e) => { view.never = e.currentTarget.open; } },
         h('summary', {}, icon('userplus'), h('span', { class: 'grow' }, never.length + ' without a first check-in')),
         never.map((p) => checkInRow(p, [statusName(p.details.Status), off(p)].filter(Boolean).join(' · ')))),
-      follow.length > 0 && h('h2', {}, 'Follow-ups'),
-      follow.length > 0 && list(follow.map((u) => h('div', { class: 'split' },
+    ], !show('followups') || (homeShow === 'all' && !follow.length) ? [] : [
+      h('h2', {}, 'Follow-ups'),
+      list(follow.map((u) => h('div', { class: 'split' },
         personRow(person(u.id), relative(u.followUp) + (daysFrom(u.followUp) < 0 ? ' (late)' : '') + ' · ' + u.text, daysFrom(u.followUp) < 0 ? 'red' : ''),
-        h('button', { class: 'small', type: 'button', 'aria-label': 'Mark follow-up with ' + person(u.id).name + ' as done', onclick: (e) => finish(u, e.currentTarget) }, 'Done')))),
-      h('h2', {}, 'Birthdays'),
-      list(bdays.map(({ p, b }) => personRow(p, [b.turning && 'Turns ' + b.turning, p.details['Birthday Cake']].filter(Boolean).join(' · '), '',
-        h('span', { class: 'when' }, daysFrom(b.date) < 2 ? relative(b.date) : 'In ' + daysFrom(b.date) + ' days'))), 'None in the next 14 days.'),
+        h('button', { class: 'small', type: 'button', 'aria-label': 'Mark follow-up with ' + person(u.id).name + ' as done', onclick: (e) => finish(u, e.currentTarget) }, 'Done'))), 'No open follow-ups.'),
+    ]);
+  }
+
+  // ── Prayer requests and questions ──
+  const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many);
+  function prayButton(p) {
+    const label = () => '🙏 ' + (p.iPrayed ? 'Prayed' : 'Pray') + (p.prayed ? ' · ' + p.prayed : '');
+    const paint = () => { button.textContent = label(); button.setAttribute('aria-pressed', String(p.iPrayed)); };
+    const flip = () => { p.iPrayed = !p.iPrayed; p.prayed += p.iPrayed ? 1 : -1; paint(); };
+    // Shows the tap straight away and saves behind it, so there is no waiting screen
+    const button = h('button', { class: 'small pray', type: 'button', onclick: async () => {
+      button.disabled = true;
+      flip();
+      const r = await api('pray', { id: p.id, on: p.iPrayed });
+      button.disabled = false;
+      if (!r.ok) { flip(); toast(r.message || 'Could not save that. Please try again.'); }
+    } });
+    paint();
+    return button;
+  }
+  const postBody = (p) => [
+    h('div', { class: 'post-top' }, h('span', { class: 'grow' }, h('b', {}, p.name), ' ', h('span', { class: 'when' }, ago(p.date))),
+      p.leadersOnly && h('span', { class: 'pill st-indigo' }, 'Leaders only'), p.status === 'Answered' && h('span', { class: 'pill st-teal' }, 'Answered'), p.status === 'Hidden' && h('span', { class: 'pill st-grey' }, 'Hidden by a leader')),
+    h('div', { class: 'note' }, p.text)];
+  function postCard(p) {
+    const open = () => go({ name: 'post', id: p.id, from: view.name });
+    const n = p.replies.length;
+    return h('article', { class: 'card' }, postBody(p), h('div', { class: 'acts' }, p.type === 'Prayer request' && p.status !== 'Hidden' && prayButton(p),
+      h('button', { class: 'small', type: 'button', 'aria-label': (n ? plural(n, 'reply', 'replies') : 'Open') + ' for the post by ' + p.name, onclick: open }, n ? plural(n, 'reply', 'replies') : p.type === 'Question' && p.status === 'Open' ? 'Reply' : 'Open')));
+  }
+  function posts() {
+    const pick = { 'Prayer request': (p) => p.type === 'Prayer request' && p.status === 'Open', 'Question': (p) => p.type === 'Question' && p.status === 'Open', mine: (p) => p.mine, answered: (p) => p.status === 'Answered' };
+    const empty = { 'Prayer request': 'No prayer requests right now.', 'Question': 'No open questions.', mine: 'You have not posted anything yet.', answered: 'Nothing marked as answered yet.' };
+    const results = h('div', {});
+    const draw = () => {
+      const found = data.posts.filter(pick[postShow]);
+      results.replaceChildren(...(found.length ? found.map(postCard) : [h('div', { class: 'empty' }, empty[postShow])]));
+    };
+    draw();
+    return [
+      h('div', { class: 'person' }, h('h1', { class: 'grow' }, 'Prayer & Q&A'), h('button', { class: 'iconic', type: 'button', 'aria-label': 'Refresh', onclick: load }, icon('refresh'))),
+      choices('Show', [['Prayer request', 'Prayer'], ['Question', 'Questions'], ['mine', 'Mine'], ['answered', 'Answered']], postShow, (v) => { postShow = v; draw(); }, 'four'),
+      results,
+      h('div', { class: 'stick' }, h('button', { class: 'primary', type: 'button', onclick: () => { startPost(); go({ name: 'newPost', from: 'posts' }); } }, 'New post')),
     ];
   }
+  const newId = () => (window.crypto && crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random());
+  function startPost() {
+    if (postDraft && postDraft.text) return; // keep an unfinished post
+    postDraft = { requestId: newId(), type: postShow === 'Question' ? 'Question' : 'Prayer request', text: '', anonymous: false, leadersOnly: false, send: false };
+  }
+  function newPost() {
+    const d = postDraft;
+    const error = h('p', { class: 'error', role: 'alert' });
+    const hint = () => (d.type === 'Question' ? 'What would you like to ask?' : 'What can we pray for?');
+    const nameNote = h('p', { class: 'muted' });
+    const seeNote = h('p', { class: 'muted' });
+    const sendField = h('div', { class: 'field' }, h('p', { class: 'label' }, 'Also send to the CG group?'),
+      choices('Also send to the CG group?', [[false, 'No'], [true, 'Yes']], d.send, (v) => { d.send = v; }), h('p', { class: 'muted' }, 'It goes to the Prayer topic. The bot may not be able to delete it after 2 days.'));
+    const paint = () => {
+      text.placeholder = hint();
+      nameNote.textContent = d.anonymous ? 'Your name is not saved or shown, even to leaders. In a small group, people may still guess from what you write.' : 'People who can see this post will see your name.';
+      seeNote.textContent = d.leadersOnly ? 'Only the leaders and you can see this.' : 'Everyone using the E3 app can see this.';
+      sendField.hidden = !data.canSend || d.leadersOnly || d.type !== 'Prayer request';
+    };
+    const text = h('textarea', { id: 'post-text', maxlength: 1000, value: d.text, oninput: (e) => { d.text = e.target.value; } });
+    const button = h('button', { class: 'primary', type: 'submit' }, 'Post');
+    const submit = async (e) => {
+      e.preventDefault();
+      error.textContent = d.text.trim() ? '' : 'Write something first.';
+      if (error.textContent) { text.focus(); return; }
+      error.textContent = await save('addPost', { requestId: d.requestId, type: d.type, text: d.text, anonymous: d.anonymous, leadersOnly: d.leadersOnly, send: d.send && !sendField.hidden }, button, 'Posting…', 'Posted');
+      if (error.textContent) return;
+      postDraft = null;
+      postShow = d.type;
+      go({ name: 'posts' });
+    };
+    paint();
+    return [backButton(), h('h1', {}, 'New post'), h('form', { onsubmit: submit, novalidate: true },
+      h('div', { class: 'field' }, choices('Type', [['Prayer request', 'Prayer request'], ['Question', 'Question']], d.type, (v) => { d.type = v; paint(); })),
+      h('div', { class: 'field' }, h('label', { for: 'post-text' }, 'Your post'), text),
+      h('div', { class: 'field' }, h('p', { class: 'label' }, 'Post as'), choices('Post as', [[false, data.leader], [true, 'Anonymous']], d.anonymous, (v) => { d.anonymous = v; paint(); }), nameNote),
+      h('div', { class: 'field' }, h('p', { class: 'label' }, 'Who can see it?'), choices('Who can see it?', [[false, 'Everyone in E3'], [true, 'Leaders only']], d.leadersOnly, (v) => { d.leadersOnly = v; paint(); }), seeNote),
+      sendField, error, button)];
+  }
+  function post() {
+    const p = data.posts.find((x) => x.id === view.id);
+    if (!p) return [backButton(), h('div', { class: 'empty' }, 'This post is no longer available.')];
+    if (!view.reply) view.reply = { requestId: newId(), text: '' };
+    const r = view.reply;
+    const error = h('p', { class: 'error', role: 'alert' });
+    const act = async (action, payload, button, label, doneLabel, after) => {
+      error.textContent = await save(action, payload, button, label, doneLabel);
+      if (!error.textContent) after();
+    };
+    const stay = () => go({ name: 'post', id: p.id, from: view.from });
+    const leave = () => go({ name: view.from || 'posts' });
+    /** Asks again in place before taking something away. */
+    const confirmed = (label, ask, run) => {
+      const button = h('button', { class: 'small red', type: 'button', onclick: () => {
+        if (button.dataset.sure) { run(button); return; }
+        button.dataset.sure = '1';
+        button.textContent = ask;
+      } }, label);
+      return button;
+    };
+    const text = h('textarea', { id: 'reply', maxlength: 1000, value: r.text, oninput: (e) => { r.text = e.target.value; } });
+    const send = h('button', { class: 'primary', type: 'submit' }, 'Reply');
+    const unnamed = p.mine && p.name === 'Anonymous';
+    return [backButton(), h('h1', {}, p.type),
+      h('article', { class: 'card' }, postBody(p), p.sent && h('span', { class: 'sub' }, 'Also sent to the CG group'),
+        h('div', { class: 'acts' }, p.type === 'Prayer request' && p.status !== 'Hidden' && prayButton(p),
+          p.mine && p.status !== 'Hidden' && h('button', { class: 'small', type: 'button', onclick: (e) => act('setAnswered', { id: p.id, on: p.status !== 'Answered' }, e.currentTarget, 'Saving…', 'Saved', stay) }, p.status === 'Answered' ? 'Reopen' : 'Mark answered'),
+          p.mine && confirmed('Remove', 'Remove for good?', (b) => act('removePost', { id: p.id }, b, 'Removing…', 'Removed', leave)),
+          isLeader() && !p.mine && confirmed('Hide', 'Hide for everyone?', (b) => act('hidePost', { id: p.id }, b, 'Hiding…', 'Hidden', leave)))),
+      h('h2', {}, 'Replies'),
+      list(p.replies.map((x) => h('div', { class: 'row start' }, h('div', { class: 'grow' }, h('b', {}, x.name), x.leader && h('span', { class: 'pill st-teal lead' }, 'Leader'), h('div', { class: 'note' }, x.text), h('span', { class: 'sub' }, ago(x.date))),
+        (x.mine || isLeader()) && confirmed('Remove', 'Sure?', (b) => act('removeReply', { id: x.id }, b, 'Removing…', 'Removed', stay)))), 'No replies yet.'),
+      p.status !== 'Hidden' && h('form', { class: 'after', novalidate: true, onsubmit: (e) => {
+        e.preventDefault();
+        if (!r.text.trim()) { error.textContent = 'Write something first.'; text.focus(); return; }
+        act('addReply', { requestId: r.requestId, id: p.id, text: r.text }, send, 'Sending reply…', 'Reply sent', stay);
+      } }, h('div', { class: 'field' }, h('label', { for: 'reply' }, 'Your reply'), text, h('p', { class: 'muted after' }, unnamed ? 'You posted this anonymously, so your reply will be anonymous too.' : 'Your reply will show your name.')), error, send),
+      p.status === 'Hidden' && error];
+  }
+
   async function finish(u, button) {
     const error = await save('finishFollowUp', { row: u.row, id: u.id, followUp: u.followUp, text: u.text }, button, 'Marking as done…', 'Follow-up done');
     if (error) { toast(error); return; }
@@ -306,7 +466,7 @@
     const history = data.updates.filter((u) => u.id === p.id).sort((x, y) => y.date.localeCompare(x.date) || y.row - x.row);
     const checkIn = p.state === 'Overdue' ? 'check-in overdue' : p.due ? 'next check-in ' + niceDate(p.due) : p.state ? p.state.toLowerCase() : '';
     return [
-      !initData && h('p', {}, h('button', { class: 'small', type: 'button', onclick: back }, 'Back')),
+      backButton(),
       h('div', { class: 'person' }, avatar(p), h('div', { class: 'grow' }, h('h1', {}, p.name), h('span', { class: 'sub' }, [d.Activity, checkIn].filter(Boolean).join(' · '))),
         h('button', { class: 'iconic', type: 'button', 'aria-label': 'Edit details', onclick: () => go({ name: 'edit', id: p.id, from: view.from }) }, icon('edit'))),
       journey(d.Status) || (d.Status && h('div', { class: 'card' }, pill(d.Status))),
@@ -324,8 +484,7 @@
 
   function startDraft(id) {
     if (draft && draft.text && (!id || id === draft.id)) return; // keep an unfinished note
-    const uid = window.crypto && crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random();
-    draft = { requestId: uid, id, type: 'Check-in', date: data.today, when: 'today', text: '', stage: '', followUp: '', follow: 'no' };
+    draft = { requestId: newId(), id, type: 'Check-in', date: data.today, when: 'today', text: '', stage: '', followUp: '', follow: 'no' };
   }
   function add() {
     if (!draft) startDraft('');
@@ -416,7 +575,7 @@
       go({ name: 'profile', id: p.id, from: view.from });
       if (!Object.keys(changes).length) toast('Nothing changed');
     };
-    return [!initData && h('p', {}, h('button', { class: 'small', type: 'button', onclick: back }, 'Back')),
+    return [backButton(),
       h('h1', {}, 'Edit ' + p.name), h('form', { onsubmit: submit, novalidate: true }, fields, error, button)];
   }
 

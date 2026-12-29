@@ -97,3 +97,10 @@ select { -webkit-appearance: none; appearance: none; padding-right: 40px; text-o
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes pulse { 50% { opacity: .45; } }
 @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 2.4s; } .bone { animation: none; } }
+.post-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-bottom: 4px; } .post-top .grow { flex-basis: 120px; }
+.acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.pray[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 18%, var(--card)); color: color-mix(in srgb, var(--accent) 60%, var(--text)); }
+.lead { display: inline-block; margin-left: 8px; }
+.field > .chips + .muted, .field > .muted { margin: 0; }
+nav button { font-size: 12px; white-space: nowrap; }
+.four { display: grid; grid-template-columns: repeat(4, auto); gap: 6px; margin-bottom: 14px; } .four .chip { padding: 8px 4px; font-size: 14px; }

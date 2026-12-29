@@ -5,7 +5,7 @@ window.E3_DEMO = function () {
   const person = (id, name, status, o) => Object.assign({ id, name, birthday: null, birthYear: null, lastCheckIn: '', lastAttended: '', due: '', state: '', pointB: '', oldNote: '' }, o,
     { details: Object.assign({ Activity: 'Active', Status: status }, o.details) });
   const data = {
-    leader: 'Demo', today: day(0),
+    leader: 'Demo', role: 'leader', canSend: true, today: day(0),
     stages: ['NF', 'Visitor', 'Guest', 'Incubation', 'Integration', 'GI', 'R', 'PTL', 'TL', 'ZM'],
     types: ['Check-in', 'Meet-up', 'Attended service/CG', 'Stage change', 'Life event', 'Prayer request', 'Point B'],
     fields: { 'Work Schedule / Off Days': 'text', 'Life Stage': ['Student', 'NS', 'Working', 'Between jobs', 'Other'], 'Brought By': 'text', 'First Visit': 'date', 'Food Choice': 'text', 'Allergies / Dietary Needs': 'text', 'Birthday Cake': 'text', 'Likes & Interests': 'text', 'Dislikes': 'text', 'Address': 'text' },
@@ -19,6 +19,20 @@ window.E3_DEMO = function () {
       { row: 2, id: 'E3-903', date: day(-3), type: 'Check-in', text: 'Started a new job.\nStill settling in.', stage: '', followUp: day(2), followUpStatus: 'Open', by: 'Demo' },
       { row: 3, id: 'E3-903', date: day(-40), type: 'Stage change', text: 'Integration to GI', stage: 'GI', followUp: '', followUpStatus: '', by: 'Demo' }],
   };
+  const post = (id, type, name, text, o) => Object.assign({ id, type, name, text, date: day(-1), leadersOnly: false, status: 'Open', sent: false, mine: false, prayed: 0, iPrayed: false, replies: [] }, o);
+  data.posts = [
+    post('P-1', 'Prayer request', 'Sample Cara', 'Job interview this Friday. Please pray for peace and clear answers.', { prayed: 4, sent: true }),
+    post('P-2', 'Prayer request', 'Anonymous', 'My family is going through a hard season.', { date: day(-3), prayed: 6, iPrayed: true }),
+    post('P-3', 'Question', 'Sample Ben', 'How do I start reading the Bible if I keep losing track?', { replies: [{ id: 'R-1', date: day(0), name: 'Demo', leader: true, text: 'Try Mark first, one chapter a day.', mine: true }] }),
+    post('P-4', 'Prayer request', 'Anonymous', 'Something I would like only the leaders to know.', { date: day(-4), leadersOnly: true, prayed: 1 }),
+    post('P-5', 'Prayer request', 'Sample Amy', 'Exams are over, thank you for praying!', { date: day(-12), status: 'Answered', prayed: 8 })];
+  const member = new URLSearchParams(location.search).get('as') === 'member';
+  if (member) data.leader = 'Sample Amy';
+  const reply = () => {
+    const all = JSON.parse(JSON.stringify(data));
+    if (!member) return { ok: true, data: all };
+    return { ok: true, data: { role: 'member', leader: all.leader, today: all.today, canSend: true, posts: all.posts.filter((p) => !p.leadersOnly || p.mine), birthdays: all.people.filter((p) => p.birthday).map((p) => ({ name: p.name, birthday: p.birthday })) } };
+  };
   return async (action, d) => {
     await new Promise((r) => setTimeout(r, 1200));
     const p = d && data.people.find((x) => x.id === d.id);
@@ -30,6 +44,13 @@ window.E3_DEMO = function () {
     }
     if (action === 'finishFollowUp') data.updates.find((u) => u.row === d.row).followUpStatus = 'Done';
     if (action === 'saveDetails') Object.keys(d.changes).forEach((k) => { p.details[k] = d.changes[k].to; });
-    return { ok: true, data: JSON.parse(JSON.stringify(data)) };
+    const q = d && data.posts.find((x) => x.id === d.id);
+    if (action === 'addPost') data.posts.unshift(post('P-' + Date.now(), d.type, d.anonymous ? 'Anonymous' : data.leader, d.text, { date: day(0), leadersOnly: d.leadersOnly, mine: true, sent: d.send }));
+    if (action === 'pray') { q.prayed += d.on ? 1 : -1; q.iPrayed = d.on; }
+    if (action === 'setAnswered') q.status = d.on ? 'Answered' : 'Open';
+    if (action === 'hidePost' || action === 'removePost') data.posts.splice(data.posts.indexOf(q), 1);
+    if (action === 'addReply') q.replies.push({ id: 'R-' + Date.now(), date: day(0), name: q.mine ? q.name : data.leader, leader: !member && !(q.mine && q.name === 'Anonymous'), text: d.text, mine: true });
+    if (action === 'removeReply') data.posts.forEach((x) => { x.replies = x.replies.filter((y) => y.id !== d.id); });
+    return reply();
   };
 };
