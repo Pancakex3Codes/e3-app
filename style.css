@@ -35,7 +35,6 @@ input, select, textarea { width: 100%; min-height: 48px; padding: 11px 12px; bac
 textarea { min-height: 96px; resize: vertical; display: block; }
 input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 .primary { width: 100%; min-height: 50px; border-radius: 10px; background: var(--accent); color: var(--on-accent); font-weight: 600; }
-.primary[aria-busy="true"] { opacity: .65; }
 .error { color: var(--red); font-size: 14px; margin: 0 0 12px; }
 .error:empty { display: none; }
 dl { margin: 0; background: var(--card); border-radius: 12px; padding: 4px 14px; }
@@ -87,3 +86,14 @@ nav button { flex: 1; max-width: 200px; min-height: 50px; display: grid; justify
 nav button[aria-current="page"] { color: var(--accent); font-weight: 600; }
 select { -webkit-appearance: none; appearance: none; padding-right: 40px; text-overflow: ellipsis; background-image: linear-gradient(45deg, transparent 42%, var(--muted) 42% 58%, transparent 58%), linear-gradient(-45deg, transparent 42%, var(--muted) 42% 58%, transparent 58%); background-repeat: no-repeat; background-size: 7px 7px; background-position: right 21px center, right 15px center; }
 .filters select { padding-right: 40px; }
+.loading { display: flex; align-items: center; gap: 10px; min-height: 44px; margin-bottom: 12px; color: var(--muted); }
+.spinner { flex: none; width: 22px; height: 22px; border-radius: 50%; border: 3px solid var(--line); border-top-color: var(--accent); animation: spin .8s linear infinite; }
+.skeleton .list { margin-top: 24px; } .skeleton .stat { min-height: 72px; }
+.bone { display: block; height: 12px; margin: 6px 0; border-radius: 6px; background: var(--line); animation: pulse 1.4s ease-in-out infinite; }
+.bone.round { flex: none; width: 38px; height: 38px; margin: 0; border-radius: 50%; } .w60 { width: 60%; } .w40 { width: 40%; }
+#saving { position: fixed; inset: 0; z-index: 2; display: grid; place-items: center; padding: 24px; background: color-mix(in srgb, var(--bg) 82%, transparent); }
+.saving { display: grid; justify-items: center; gap: 14px; width: min(280px, 100%); padding: 26px 20px; border-radius: 16px; background: var(--card); border: 1px solid var(--line); text-align: center; font-weight: 600; } .saving p { margin: 0; }
+.saving .spinner { width: 40px; height: 40px; border-width: 4px; } .saving .icon { width: 40px; height: 40px; color: var(--green); stroke-width: 2.4; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes pulse { 50% { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 2.4s; } .bone { animation: none; } }

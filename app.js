@@ -6,6 +6,9 @@
   const main = document.getElementById('main');
   const nav = document.getElementById('nav');
   const toastBox = document.getElementById('toast');
+  const savingBox = document.getElementById('saving');
+  const skeleton = main.firstElementChild;
+  const skeletonText = skeleton.querySelector('[role=status]');
 
   const STATUS = { NF: 'New Friend', GI: 'Growing Integration', R: 'Regular' };
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -18,6 +21,7 @@
   const STAGE_COLOUR = { Visitor: 'grey', Incubation: 'purple', NF: 'pink', Guest: 'yellow', Integration: 'orange', GI: 'blue', R: 'teal', PTL: 'indigo', TL: 'indigo', ZM: 'indigo' };
   const TYPE_ICON = { 'Check-in': 'message', 'Meet-up': 'users', 'Attended service/CG': 'calendar', 'Stage change': 'trend', 'Life event': 'star', 'Prayer request': 'heart', 'Point B': 'flag' };
   const ICONS = {
+    check: 'M5 12.500l4.500 4.500L19 7.500',
     home: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z', plus: 'M12 5v14M5 12h14', search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l4 4',
     users: 'M9 5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM3 20c0-3.5 2.500-5 6-5s6 1.500 6 5M16 5.500a3.500 3.500 0 0 1 0 6.500M17.500 15.300c2.200.6 3.500 2 3.500 4.700',
     userplus: 'M9 5a3.500 3.500 0 1 0 0 7 3.500 3.500 0 0 0 0-7zM3 20c0-3.500 2.500-5 6-5s6 1.500 6 5M19 8v6M16 11h6',
@@ -122,24 +126,44 @@
     }
   }
   async function load() {
-    message('Loading…');
+    nav.hidden = true;
+    skeletonText.textContent = 'Opening E3…';
+    main.replaceChildren(skeleton);
+    const slow = setTimeout(() => { skeletonText.textContent = 'Still opening. The sheet can take a few seconds.'; }, 6000);
     const r = await api('load');
+    clearTimeout(slow);
     if (r.ok) { data = r.data; render(); return; }
     if (r.code === 'pending') message('Waiting for approval', 'Your request was sent. Try again once you have been approved.', load);
     else message('Could not open the app', r.message, load);
   }
-  /** Saves, then shows the fresh data. Returns an error message, or '' when saved. */
-  async function save(action, payload, button) {
+  const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+  /** Covers the screen while saving. Call with no text to take it away. */
+  function cover(text, done) {
+    const on = !!text;
+    savingBox.hidden = !on;
+    main.inert = nav.inert = on;
+    savingBox.replaceChildren(...(on ? [h('div', { class: 'saving' }, done ? icon('check') : h('span', { class: 'spinner', 'aria-hidden': 'true' }), h('p', {}, text))] : []));
+    if (tg && initData) tg[on && !done ? 'enableClosingConfirmation' : 'disableClosingConfirmation']();
+  }
+  /** Saves, then keeps the fresh data. Returns an error message, or '' when saved. */
+  async function save(action, payload, button, label, doneLabel) {
     if (busy) return 'Still saving…';
     busy = true;
-    if (button) button.setAttribute('aria-busy', 'true');
+    cover(label);
+    const slow = setTimeout(() => cover('Still saving. Please keep the app open.'), 8000);
     const r = await api(action, payload);
+    clearTimeout(slow);
+    if (r.ok) {
+      data = r.data;
+      if (tg && tg.HapticFeedback && initData) tg.HapticFeedback.notificationOccurred('success');
+      cover(doneLabel, true);
+      await wait(700);
+    }
+    cover('');
     busy = false;
-    if (button) button.removeAttribute('aria-busy');
-    if (!r.ok) return r.message || 'Something went wrong. Please try again.';
-    data = r.data;
-    if (tg && tg.HapticFeedback && initData) tg.HapticFeedback.notificationOccurred('success');
-    return '';
+    if (r.ok) return '';
+    button.focus();
+    return r.message || 'Something went wrong. Please try again.';
   }
 
   // ── Screens ──
@@ -156,6 +180,7 @@
     main.focus({ preventScroll: true });
   }
   function back() {
+    if (busy) return;
     go(view.name === 'edit' ? { name: 'profile', id: view.id, from: view.from } : { name: view.from || 'people' });
   }
   function render() {
@@ -225,10 +250,9 @@
     ];
   }
   async function finish(u, button) {
-    const error = await save('finishFollowUp', { row: u.row, id: u.id, followUp: u.followUp, text: u.text }, button);
+    const error = await save('finishFollowUp', { row: u.row, id: u.id, followUp: u.followUp, text: u.text }, button, 'Marking as done…', 'Follow-up done');
     if (error) { toast(error); return; }
     render();
-    toast('Follow-up done');
   }
 
   function people() {
@@ -330,11 +354,11 @@
       const problem = !d.id ? 'Choose a person.' : !d.date ? 'Choose a date.' : d.date > data.today ? 'The date cannot be in the future.' :
         d.type === 'Stage change' && !d.stage ? 'Choose the new stage.' : d.type !== 'Stage change' && !d.text.trim() ? 'Write a short update.' :
         d.follow === 'pick' && !d.followUp ? 'Choose a follow-up date.' : '';
-      error.textContent = problem || await save('addUpdate', { requestId: d.requestId, id: d.id, type: d.type, date: d.date, text: d.text, stage: d.type === 'Stage change' ? d.stage : '', followUp: d.followUp }, button);
+      error.textContent = problem;
+      if (!problem) error.textContent = await save('addUpdate', { requestId: d.requestId, id: d.id, type: d.type, date: d.date, text: d.text, stage: d.type === 'Stage change' ? d.stage : '', followUp: d.followUp }, button, 'Saving update for ' + person(d.id).name + '…', 'Update saved');
       if (error.textContent) return;
       draft = null;
       go({ name: 'profile', id: d.id, from: 'home' });
-      toast('Update saved');
     };
     const button = h('button', { class: 'primary', type: 'submit' }, 'Save update');
     // Attendance will come from the attendance bot, so it is not offered here
@@ -385,11 +409,12 @@
       const changes = {};
       Object.entries(inputs).forEach(([name, x]) => { if (x.input.value !== x.start) changes[name] = { from: x.from, to: x.input.value.trim() }; });
       if (Object.keys(changes).length) {
-        error.textContent = await save('saveDetails', { id: p.id, changes }, button);
+        error.textContent = '';
+        error.textContent = await save('saveDetails', { id: p.id, changes }, button, 'Saving details…', 'Details saved');
         if (error.textContent) return;
       }
       go({ name: 'profile', id: p.id, from: view.from });
-      toast(Object.keys(changes).length ? 'Details saved' : 'Nothing changed');
+      if (!Object.keys(changes).length) toast('Nothing changed');
     };
     return [!initData && h('p', {}, h('button', { class: 'small', type: 'button', onclick: back }, 'Back')),
       h('h1', {}, 'Edit ' + p.name), h('form', { onsubmit: submit, novalidate: true }, fields, error, button)];

@@ -20,7 +20,7 @@ window.E3_DEMO = function () {
       { row: 3, id: 'E3-903', date: day(-40), type: 'Stage change', text: 'Integration to GI', stage: 'GI', followUp: '', followUpStatus: '', by: 'Demo' }],
   };
   return async (action, d) => {
-    await new Promise((r) => setTimeout(r, 200));
+    await new Promise((r) => setTimeout(r, 1200));
     const p = d && data.people.find((x) => x.id === d.id);
     if (action === 'addUpdate') {
       data.updates.push({ row: data.updates.length + 2, id: d.id, date: d.date, type: d.type, text: d.text || (d.type === 'Stage change' ? p.details.Status + ' to ' + d.stage : 'Attended'), stage: d.stage || '', followUp: d.followUp || '', followUpStatus: d.followUp ? 'Open' : '', by: 'Demo' });
