@@ -8,16 +8,28 @@
   const toastBox = document.getElementById('toast');
 
   const STATUS = { NF: 'New Friend', GI: 'Growing Integration', R: 'Regular' };
-  const TONE = { 'Overdue': 'red', 'No check-in yet': 'red', 'Due this week': 'amber', 'On track': 'green' };
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const HINT = {
-    'Check-in': 'How are they doing?', 'Meet-up': 'What did you do or talk about?', 'Attended service/CG': 'Optional note',
+    'Check-in': 'How are they doing?', 'Meet-up': 'What did you do or talk about?',
     'Stage change': 'Optional note', 'Life event': 'New job, exams, NS, family news', 'Prayer request': 'What can we pray for?', 'Point B': 'Their current goal and next step',
+  };
+  const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const JOURNEY = ['Incubation', 'NF', 'Guest', 'Integration', 'GI', 'R'];
+  const STAGE_COLOUR = { Visitor: 'grey', Incubation: 'purple', NF: 'pink', Guest: 'yellow', Integration: 'orange', GI: 'blue', R: 'teal', PTL: 'indigo', TL: 'indigo', ZM: 'indigo' };
+  const TYPE_ICON = { 'Check-in': 'message', 'Meet-up': 'users', 'Attended service/CG': 'calendar', 'Stage change': 'trend', 'Life event': 'star', 'Prayer request': 'heart', 'Point B': 'flag' };
+  const ICONS = {
+    home: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z', plus: 'M12 5v14M5 12h14', search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l4 4',
+    users: 'M9 5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM3 20c0-3.5 2.500-5 6-5s6 1.500 6 5M16 5.500a3.500 3.500 0 0 1 0 6.500M17.500 15.300c2.200.6 3.500 2 3.500 4.700',
+    userplus: 'M9 5a3.500 3.500 0 1 0 0 7 3.500 3.500 0 0 0 0-7zM3 20c0-3.500 2.500-5 6-5s6 1.500 6 5M19 8v6M16 11h6',
+    edit: 'M5 19l1-4L16.500 4.500l3 3L9 18zM14.500 6.500l3 3', cake: 'M4 20v-8h16v8zM4 16c2 1.500 3.500 1.500 5 0s3.500-1.500 5 0 4 1.500 6 0M12 12V8M12 5v.01',
+    calendar: 'M5 6h14v14H5zM5 10h14M9 3v4M15 3v4', alert: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 8v5M12 16v.01',
+    heart: 'M12 20l-7-7a4.500 4.500 0 0 1 7-5.500A4.500 4.500 0 0 1 19 13z', message: 'M4 5h16v11H11l-4 4v-4H4z',
+    trend: 'M4 17l6-6 4 4 6-7M15 8h5v5', star: 'M12 4l2.400 5 5.600.8-4 3.900 1 5.500-5-2.700-5 2.700 1-5.500-4-3.900 5.600-.8z', flag: 'M6 21V4h12l-3 4 3 4H6',
   };
 
   let data = null;
   let view = { name: 'home' };
-  let filter = { text: '', activity: 'Active', due: false };
+  let filter = { text: '', activity: 'Active', stage: '', due: false };
   let draft = null;
   let busy = false;
 
@@ -32,6 +44,17 @@
     });
     kids.flat().forEach((c) => { if (c !== null && c !== undefined && c !== false && c !== '') el.append(c); });
     return el;
+  }
+  function icon(name) {
+    const NS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('class', 'icon');
+    svg.setAttribute('aria-hidden', 'true');
+    const path = document.createElementNS(NS, 'path');
+    path.setAttribute('d', ICONS[name]);
+    svg.append(path);
+    return svg;
   }
   const statusName = (s) => STATUS[s] || s;
   const typeName = (t) => (t === 'Attended service/CG' ? 'Attended' : t);
@@ -48,6 +71,15 @@
     if (n === 1) return 'Tomorrow';
     if (n === -1) return 'Yesterday';
     return niceDate(s);
+  }
+  const nearby = (s) => (Math.abs(daysFrom(s)) < 2 ? relative(s).toLowerCase() : niceDate(s));
+  const weekday = (s) => new Date(dayNumber(s) * 86400000).getUTCDay();
+  const plusDays = (n) => new Date((dayNumber(data.today) + n) * 86400000).toISOString().slice(0, 10);
+  const soon = (s) => (daysFrom(s) > 1 && daysFrom(s) < 7 ? WEEKDAYS[weekday(s)].slice(0, 3) : nearby(s));
+  function ago(s) {
+    const n = -daysFrom(s);
+    if (n < 2 || n > 62) return n < 2 && n > -1 ? nearby(s) : niceDate(s);
+    return n < 14 ? n + ' days ago' : Math.floor(n / 7) + ' weeks ago';
   }
   function nextBirthday(p) {
     if (!p.birthday) return null;
@@ -130,33 +162,66 @@
     const screens = { home, people, profile, add, edit };
     main.replaceChildren(...screens[view.name]().filter(Boolean));
     nav.hidden = false;
-    nav.replaceChildren(...[['home', 'Home'], ['people', 'People'], ['add', 'Add update']].map(([name, label]) =>
-      h('button', { type: 'button', 'aria-current': view.name === name ? 'page' : null, onclick: () => { if (name === 'add') startDraft(''); go({ name }); } }, label)));
+    nav.replaceChildren(...[['home', 'Home', 'home'], ['add', 'Add update', 'plus'], ['people', 'People', 'users']].map(([name, label, pic]) =>
+      h('button', { type: 'button', 'aria-current': view.name === name ? 'page' : null, onclick: () => { if (name === 'add') startDraft(''); go({ name }); } }, icon(pic), label)));
     if (tg && tg.BackButton && initData) tg.BackButton[view.name === 'profile' || view.name === 'edit' ? 'show' : 'hide']();
   }
-  function personRow(p, detail, tag, tone) {
-    return h('button', { class: 'row' + (isCurrent(p) ? '' : ' faded'), type: 'button', onclick: () => go({ name: 'profile', id: p.id, from: view.name }) },
-      h('div', {}, p.name, h('div', { class: 'muted' }, detail)), tag && h('span', { class: 'tag ' + (tone || 'plain') }, tag));
+  const avatar = (p) => {
+    const words = p.name.trim().split(/\s+/);
+    const letters = [words[0], words.length > 1 ? words[words.length - 1] : ''].map((w) => Array.from(w)[0] || '').join('');
+    return h('span', { class: 'avatar', 'aria-hidden': 'true' }, letters.toUpperCase());
+  };
+  const pill = (s) => s && h('span', { class: 'pill st-' + (STAGE_COLOUR[s] || 'none') }, statusName(s));
+  const openProfile = (p) => go({ name: 'profile', id: p.id, from: view.name });
+  const logFor = (p) => { startDraft(p.id); go({ name: 'add' }); };
+  function personRow(p, detail, tone, extra) {
+    return h('button', { class: 'row' + (isCurrent(p) ? '' : ' faded'), type: 'button', onclick: () => openProfile(p) },
+      avatar(p), h('span', { class: 'grow' }, p.name, detail && h('span', { class: 'sub ' + (tone || '') }, detail)), extra);
   }
+  const checkInRow = (p, detail, tone) => h('div', { class: 'split' }, personRow(p, detail, tone),
+    h('button', { class: 'small', type: 'button', 'aria-label': 'Log an update for ' + p.name, onclick: () => logFor(p) }, 'Log'));
   const list = (rows, empty) => (rows.length ? h('div', { class: 'list' }, rows) : h('div', { class: 'empty' }, empty));
+  /** A row of buttons where one is chosen. */
+  function choices(label, options, current, pick, cls) {
+    const buttons = options.map(([value, text]) => h('button', { class: 'chip', type: 'button', 'aria-pressed': String(value === current), onclick: (e) => {
+      buttons.forEach((b) => b.setAttribute('aria-pressed', String(b === e.currentTarget)));
+      pick(value);
+    } }, text));
+    return h('div', { class: cls || 'chips', role: 'group', 'aria-label': label }, buttons);
+  }
 
   function home() {
-    const order = { 'Overdue': 0, 'Due this week': 1, 'No check-in yet': 2 };
-    const due = data.people.filter((p) => p.state in order).sort((a, b) => order[a.state] - order[b.state] || a.due.localeCompare(b.due) || a.name.localeCompare(b.name));
+    const off = (p) => p.details['Work Schedule / Off Days'];
+    const byDue = (state) => data.people.filter((p) => p.state === state).sort((a, b) => a.due.localeCompare(b.due) || a.name.localeCompare(b.name));
+    const overdue = byDue('Overdue');
+    const week = byDue('Due this week');
+    const never = byDue('No check-in yet');
+    const due = overdue.concat(week);
     const shown = view.all ? due : due.slice(0, 6);
     const follow = data.updates.filter((u) => u.followUp && u.followUpStatus !== 'Done' && person(u.id)).sort((a, b) => a.followUp.localeCompare(b.followUp));
     const bdays = data.people.filter(isCurrent).map((p) => ({ p, b: nextBirthday(p) })).filter((x) => x.b && daysFrom(x.b.date) <= 14).sort((a, b) => a.b.date.localeCompare(b.b.date));
+    const dueText = (p) => {
+      const n = p.due ? -daysFrom(p.due) : 0;
+      return [n > 0 ? n + (n === 1 ? ' day' : ' days') + ' overdue' : p.due ? 'Due ' + soon(p.due) : p.state, off(p)].filter(Boolean).join(' · ');
+    };
+    const stat = (n, label, tone) => h('div', { class: 'stat' }, h('b', { class: n ? tone : '' }, n), h('span', {}, label));
     return [
-      h('h1', {}, 'Hi ' + data.leader),
-      h('h2', {}, 'Check-ins due' + (due.length ? ' (' + due.length + ')' : '')),
-      list(shown.map((p) => personRow(p, [statusName(p.details.Status), p.lastCheckIn ? 'last ' + niceDate(p.lastCheckIn) : '', p.details['Work Schedule / Off Days']].filter(Boolean).join(' · '), p.state === 'No check-in yet' ? 'None yet' : p.state, TONE[p.state])), 'Everyone is up to date.'),
-      due.length > shown.length && h('p', {}, h('button', { class: 'small', type: 'button', onclick: () => { view.all = true; render(); } }, 'Show all ' + due.length)),
-      h('h2', {}, 'Follow-ups'),
-      list(follow.map((u) => h('div', { class: 'row' },
-        h('div', {}, person(u.id).name, h('div', { class: 'muted' }, relative(u.followUp) + (daysFrom(u.followUp) < 0 ? ' (late)' : '') + ' · ' + u.text)),
-        h('button', { class: 'small', type: 'button', 'aria-label': 'Mark follow-up with ' + person(u.id).name + ' as done', onclick: (e) => finish(u, e.currentTarget) }, 'Done'))), 'No open follow-ups.'),
-      h('h2', {}, 'Birthdays in the next 14 days'),
-      list(bdays.map(({ p, b }) => personRow(p, [b.turning && 'Turns ' + b.turning, p.details['Birthday Cake'] && 'Cake: ' + p.details['Birthday Cake']].filter(Boolean).join(' · '), relative(b.date))), 'No birthdays coming up.'),
+      h('h1', { class: 'tight' }, 'Hi ' + data.leader),
+      h('p', { class: 'muted' }, WEEKDAYS[weekday(data.today)] + ', ' + niceDate(data.today)),
+      h('div', { class: 'stats' }, stat(overdue.length, 'Overdue', 'red'), stat(week.length, 'This week', 'amber'), stat(follow.length, follow.length === 1 ? 'Follow-up' : 'Follow-ups', '')),
+      h('h2', {}, 'Check in with'),
+      list(shown.map((p) => checkInRow(p, dueText(p), p.state === 'Overdue' ? 'red' : '')), 'No check-ins due this week.'),
+      due.length > shown.length && h('p', { class: 'after' }, h('button', { class: 'small', type: 'button', onclick: () => { view.all = true; render(); } }, 'Show all ' + due.length)),
+      never.length > 0 && h('details', { class: 'fold', open: !!view.never, ontoggle: (e) => { view.never = e.currentTarget.open; } },
+        h('summary', {}, icon('userplus'), h('span', { class: 'grow' }, never.length + ' without a first check-in')),
+        never.map((p) => checkInRow(p, [statusName(p.details.Status), off(p)].filter(Boolean).join(' · ')))),
+      follow.length > 0 && h('h2', {}, 'Follow-ups'),
+      follow.length > 0 && list(follow.map((u) => h('div', { class: 'split' },
+        personRow(person(u.id), relative(u.followUp) + (daysFrom(u.followUp) < 0 ? ' (late)' : '') + ' · ' + u.text, daysFrom(u.followUp) < 0 ? 'red' : ''),
+        h('button', { class: 'small', type: 'button', 'aria-label': 'Mark follow-up with ' + person(u.id).name + ' as done', onclick: (e) => finish(u, e.currentTarget) }, 'Done')))),
+      h('h2', {}, 'Birthdays'),
+      list(bdays.map(({ p, b }) => personRow(p, [b.turning && 'Turns ' + b.turning, p.details['Birthday Cake']].filter(Boolean).join(' · '), '',
+        h('span', { class: 'when' }, daysFrom(b.date) < 2 ? relative(b.date) : 'In ' + daysFrom(b.date) + ' days'))), 'None in the next 14 days.'),
     ];
   }
   async function finish(u, button) {
@@ -170,90 +235,130 @@
     const results = h('div', {});
     const draw = () => {
       const q = filter.text.trim().toLowerCase();
-      const found = data.people.filter((p) => (q ? p.name.toLowerCase().includes(q) : !filter.activity || p.details.Activity === filter.activity) &&
-        (q || !filter.due || (p.state && p.state !== 'On track'))).sort((a, b) => a.name.localeCompare(b.name));
+      // A search looks through everyone, whatever the filters say
+      const found = data.people.filter((p) => (q ? p.name.toLowerCase().includes(q) :
+        (!filter.activity || p.details.Activity === filter.activity) && (!filter.stage || p.details.Status === filter.stage) &&
+        (!filter.due || (p.state && p.state !== 'On track')))).sort((a, b) => a.name.localeCompare(b.name));
       results.replaceChildren(h('p', { class: 'muted' }, found.length + (found.length === 1 ? ' person' : ' people')),
-        list(found.map((p) => personRow(p, [q && p.details.Activity, p.lastCheckIn ? 'Last check-in ' + niceDate(p.lastCheckIn) : 'No check-in recorded'].filter(Boolean).join(' · '), statusName(p.details.Status))), 'No one matches.'));
+        list(found.map((p) => personRow(p, [q && p.details.Activity, p.lastCheckIn ? 'Last check-in ' + ago(p.lastCheckIn) : 'No check-in yet'].filter(Boolean).join(' · '), '', pill(p.details.Status))), 'No one matches.'));
     };
-    const chip = (label, on, click) => h('button', { class: 'chip', type: 'button', 'aria-pressed': String(on), onclick: () => { click(); render(); } }, label);
+    const count = (a) => data.people.filter((p) => p.details.Activity === a).length;
+    const activities = ['Active', 'Inconsistent', 'Inactive'].filter((a) => count(a) || a === filter.activity).map((a) => [a, a + ' ' + count(a)]).concat([['', 'All ' + data.people.length]]);
+    const stage = h('select', { 'aria-label': 'Stage', onchange: (e) => { filter.stage = e.target.value; draw(); } }, h('option', { value: '' }, 'Any stage'),
+      data.stages.filter((s) => s === filter.stage || data.people.some((p) => p.details.Status === s)).map((s) => h('option', { value: s }, statusName(s))));
+    stage.value = filter.stage;
     draw();
     return [
       h('h1', {}, 'People'),
-      h('div', { class: 'field' }, h('input', { type: 'search', 'aria-label': 'Search a name', placeholder: 'Search a name', value: filter.text, oninput: (e) => { filter.text = e.target.value; draw(); } })),
-      h('div', { class: 'chips' }, ['Active', 'Inconsistent', 'Inactive'].map((a) => chip(a, filter.activity === a, () => { filter.activity = filter.activity === a ? '' : a; })),
-        chip('Check-in due', filter.due, () => { filter.due = !filter.due; })),
+      h('div', { class: 'search' }, icon('search'), h('input', { type: 'search', 'aria-label': 'Search a name', placeholder: 'Search a name', value: filter.text, oninput: (e) => { filter.text = e.target.value; draw(); } })),
+      choices('Activity', activities, filter.activity, (a) => { filter.activity = a; draw(); }),
+      h('div', { class: 'filters' }, stage, h('button', { class: 'chip', type: 'button', 'aria-pressed': String(filter.due), onclick: (e) => {
+        filter.due = !filter.due;
+        e.currentTarget.setAttribute('aria-pressed', String(filter.due));
+        draw();
+      } }, 'Check-in due')),
       results,
     ];
   }
 
+  function journey(status) {
+    const at = JOURNEY.indexOf(status);
+    if (at < 0) return null;
+    return h('div', { class: 'card' },
+      h('div', { class: 'steps', 'aria-hidden': 'true' }, JOURNEY.map((s, i) => h('span', { class: i <= at ? 'done' : '' }))),
+      statusName(status), h('span', { class: 'sub' }, at < JOURNEY.length - 1 ? 'Next stage: ' + statusName(JOURNEY[at + 1]) : 'Stage ' + (at + 1) + ' of ' + JOURNEY.length));
+  }
   function profile() {
     const p = person(view.id);
     if (!p) return [h('div', { class: 'empty' }, 'This person is no longer in the list.')];
     const b = nextBirthday(p);
     const d = p.details;
-    const facts = [['Point B', p.pointB], ['Check-in', [p.state, p.due && 'due ' + niceDate(p.due)].filter(Boolean).join(', ')], ['Last attended', p.lastAttended && niceDate(p.lastAttended)],
-      ['Birthday', p.birthday && p.birthday.day + ' ' + MONTHS[p.birthday.month - 1] + (b && b.turning ? ', turns ' + b.turning : '')]]
-      .concat(Object.keys(d).filter((k) => k !== 'Activity' && k !== 'Status').map((k) => [k === 'Profile / Interesting Facts / Remarks' ? 'About' : k, /^\d{4}-/.test(d[k]) ? niceDate(d[k]) : d[k]]))
+    const quick = [['cake', 'Birthday', p.birthday && [p.birthday.day + ' ' + MONTHS[p.birthday.month - 1], b && b.turning && 'turns ' + b.turning, d['Birthday Cake']].filter(Boolean).join(' · ')],
+      ['calendar', 'Work Schedule / Off Days', d['Work Schedule / Off Days']], ['alert', 'Allergies / Dietary Needs', d['Allergies / Dietary Needs']], ['heart', 'Likes & Interests', d['Likes & Interests']]].filter((x) => x[2]);
+    const used = ['Activity', 'Status'].concat(quick.map((x) => x[1]), p.birthday ? ['Birthday Cake'] : []);
+    const facts = [['Last attended', p.lastAttended && niceDate(p.lastAttended)]]
+      .concat(Object.keys(d).filter((k) => !used.includes(k)).map((k) => [k === 'Profile / Interesting Facts / Remarks' ? 'About' : k, /^\d{4}-/.test(d[k]) ? niceDate(d[k]) : d[k]]))
       .concat([['Earlier notes (undated)', p.oldNote]]).filter((x) => x[1]);
     const history = data.updates.filter((u) => u.id === p.id).sort((x, y) => y.date.localeCompare(x.date) || y.row - x.row);
+    const checkIn = p.state === 'Overdue' ? 'check-in overdue' : p.due ? 'next check-in ' + niceDate(p.due) : p.state ? p.state.toLowerCase() : '';
     return [
       !initData && h('p', {}, h('button', { class: 'small', type: 'button', onclick: back }, 'Back')),
-      h('div', { class: 'top' }, h('div', {}, h('h1', {}, p.name), h('p', { class: 'muted' }, [statusName(d.Status), d.Activity].filter(Boolean).join(' · ')))),
-      h('div', { class: 'pair' },
-        h('button', { class: 'small', type: 'button', onclick: () => { startDraft(p.id); go({ name: 'add' }); } }, 'Add update'),
-        h('button', { class: 'small', type: 'button', onclick: () => go({ name: 'edit', id: p.id, from: view.from }) }, 'Edit details')),
-      h('h2', {}, 'Details'),
-      facts.length ? h('dl', {}, facts.map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, v)))) : h('div', { class: 'empty' }, 'No details yet.'),
+      h('div', { class: 'person' }, avatar(p), h('div', { class: 'grow' }, h('h1', {}, p.name), h('span', { class: 'sub' }, [d.Activity, checkIn].filter(Boolean).join(' · '))),
+        h('button', { class: 'iconic', type: 'button', 'aria-label': 'Edit details', onclick: () => go({ name: 'edit', id: p.id, from: view.from }) }, icon('edit'))),
+      journey(d.Status) || (d.Status && h('div', { class: 'card' }, pill(d.Status))),
+      p.pointB && h('div', { class: 'card' }, h('span', { class: 'sub' }, 'Point B'), h('div', { class: 'note' }, p.pointB)),
+      quick.length > 0 && h('h2', {}, 'Good to know'),
+      quick.length > 0 && h('div', { class: 'list' }, quick.map(([pic, label, text]) => h('div', { class: 'row' }, icon(pic), h('div', { class: 'grow note' }, h('span', { class: 'sr' }, label + ': '), text)))),
+      facts.length > 0 && h('details', { class: 'fold' }, h('summary', {}, h('span', { class: 'grow' }, 'All details')), h('dl', {}, facts.map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, v))))),
       h('h2', {}, 'Timeline'),
-      history.length ? h('div', { class: 'list' }, history.map((u) => h('div', { class: 'entry' },
-        h('div', { class: 'muted' }, [typeName(u.type), niceDate(u.date), u.by].filter(Boolean).join(' · ')), h('p', {}, u.text),
-        u.followUp && h('div', { class: 'muted' }, 'Follow-up ' + niceDate(u.followUp) + (u.followUpStatus === 'Done' ? ', done' : ''))))) : h('div', { class: 'empty' }, 'No updates yet.'),
+      list(history.map((u) => h('div', { class: 'row start' }, icon(TYPE_ICON[u.type] || 'message'), h('div', { class: 'grow' }, h('div', { class: 'note' }, u.text),
+        h('span', { class: 'sub' }, [typeName(u.type), niceDate(u.date), u.by].filter(Boolean).join(' · ')),
+        u.followUp && h('span', { class: 'sub' }, 'Follow-up ' + niceDate(u.followUp) + (u.followUpStatus === 'Done' ? ', done' : ''))))), 'No updates yet.'),
+      h('div', { class: 'stick' }, h('button', { class: 'primary', type: 'button', onclick: () => logFor(p) }, 'Add update')),
     ];
   }
 
   function startDraft(id) {
     if (draft && draft.text && (!id || id === draft.id)) return; // keep an unfinished note
     const uid = window.crypto && crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random();
-    draft = { requestId: uid, id, type: 'Check-in', date: data.today, text: '', stage: '', followUp: '' };
+    draft = { requestId: uid, id, type: 'Check-in', date: data.today, when: 'today', text: '', stage: '', followUp: '', follow: 'no' };
   }
   function add() {
     if (!draft) startDraft('');
     const error = h('p', { class: 'error', role: 'alert' });
     const byName = (list_) => list_.sort((a, b) => a.name.localeCompare(b.name)).map((p) => h('option', { value: p.id }, p.name));
-    const who = h('select', { id: 'who', onchange: (e) => { draft.id = e.target.value; } }, h('option', { value: '' }, 'Choose a person'),
-      h('optgroup', { label: 'Active and Inconsistent' }, byName(data.people.filter(isCurrent))), h('optgroup', { label: 'Inactive' }, byName(data.people.filter((p) => !isCurrent(p)))));
-    who.value = draft.id;
+    const chosen = person(draft.id);
+    let who;
+    if (chosen) {
+      who = h('div', { class: 'list field' }, h('div', { class: 'row' }, avatar(chosen), h('span', { class: 'grow' }, chosen.name),
+        h('button', { class: 'small', type: 'button', 'aria-label': 'Change person', onclick: () => { draft.id = ''; render(); document.getElementById('who').focus(); } }, 'Change')));
+    } else {
+      const select = h('select', { id: 'who', onchange: (e) => { draft.id = e.target.value; render(); } }, h('option', { value: '' }, 'Choose a person'),
+        h('optgroup', { label: 'Active and Inconsistent' }, byName(data.people.filter(isCurrent))), h('optgroup', { label: 'Inactive' }, byName(data.people.filter((p) => !isCurrent(p)))));
+      select.value = '';
+      who = h('div', { class: 'field' }, h('label', { for: 'who' }, 'Person'), select);
+    }
     const stage = h('select', { id: 'stage', onchange: (e) => { draft.stage = e.target.value; } }, h('option', { value: '' }, 'Choose a stage'), data.stages.map((s) => h('option', { value: s }, statusName(s))));
     stage.value = draft.stage;
     const stageField = h('div', { class: 'field', hidden: draft.type !== 'Stage change' }, h('label', { for: 'stage' }, 'New stage'), stage);
     const text = h('textarea', { id: 'text', maxlength: 2000, placeholder: HINT[draft.type], value: draft.text, oninput: (e) => { draft.text = e.target.value; } });
-    const chips = data.types.map((t) => h('button', { class: 'chip', type: 'button', 'aria-pressed': String(draft.type === t), onclick: (e) => {
-      draft.type = t;
-      chips.forEach((c) => c.setAttribute('aria-pressed', String(c === e.currentTarget)));
-      text.placeholder = HINT[t] || '';
-      stageField.hidden = t !== 'Stage change';
-    } }, typeName(t)));
+    const date = h('input', { type: 'date', 'aria-label': 'Date', max: data.today, value: draft.date, hidden: draft.when !== 'pick', onchange: (e) => { draft.date = e.target.value; } });
+    const follow = h('input', { type: 'date', 'aria-label': 'Follow-up date', value: draft.followUp, hidden: draft.follow !== 'pick', onchange: (e) => { draft.followUp = e.target.value; } });
     const submit = async (e) => {
       e.preventDefault();
       const d = draft;
-      const optional = d.type === 'Stage change' || d.type === 'Attended service/CG';
       const problem = !d.id ? 'Choose a person.' : !d.date ? 'Choose a date.' : d.date > data.today ? 'The date cannot be in the future.' :
-        d.type === 'Stage change' && !d.stage ? 'Choose the new stage.' : !optional && !d.text.trim() ? 'Write a short update.' : '';
-      error.textContent = problem || await save('addUpdate', Object.assign({}, d, { stage: d.type === 'Stage change' ? d.stage : '' }), button);
+        d.type === 'Stage change' && !d.stage ? 'Choose the new stage.' : d.type !== 'Stage change' && !d.text.trim() ? 'Write a short update.' :
+        d.follow === 'pick' && !d.followUp ? 'Choose a follow-up date.' : '';
+      error.textContent = problem || await save('addUpdate', { requestId: d.requestId, id: d.id, type: d.type, date: d.date, text: d.text, stage: d.type === 'Stage change' ? d.stage : '', followUp: d.followUp }, button);
       if (error.textContent) return;
       draft = null;
       go({ name: 'profile', id: d.id, from: 'home' });
       toast('Update saved');
     };
     const button = h('button', { class: 'primary', type: 'submit' }, 'Save update');
+    // Attendance will come from the attendance bot, so it is not offered here
+    const types = data.types.filter((t) => t !== 'Attended service/CG').map((t) => [t, t]);
     return [h('h1', {}, 'Add update'), h('form', { onsubmit: submit, novalidate: true },
-      h('div', { class: 'field' }, h('label', { for: 'who' }, 'Person'), who),
-      h('fieldset', {}, h('legend', {}, 'Type'), h('div', { class: 'chips' }, chips)),
+      who,
+      h('p', { class: 'label' }, 'What happened?'),
+      choices('What happened?', types, draft.type, (t) => { draft.type = t; text.placeholder = HINT[t] || ''; stageField.hidden = t !== 'Stage change'; }, 'types'),
       stageField,
       h('div', { class: 'field' }, h('label', { for: 'text' }, 'Update'), text),
-      h('div', { class: 'pair' },
-        h('div', { class: 'field' }, h('label', { for: 'date' }, 'Date'), h('input', { id: 'date', type: 'date', max: data.today, value: draft.date, onchange: (e) => { draft.date = e.target.value; } })),
-        h('div', { class: 'field' }, h('label', { for: 'follow' }, 'Follow up on'), h('input', { id: 'follow', type: 'date', value: draft.followUp, onchange: (e) => { draft.followUp = e.target.value; } }))),
+      h('p', { class: 'label' }, 'When?'),
+      h('div', { class: 'field' }, choices('When?', [['today', 'Today'], ['yesterday', 'Yesterday'], ['pick', 'Pick a date']], draft.when, (v) => {
+        draft.when = v;
+        date.hidden = v !== 'pick';
+        draft.date = v === 'yesterday' ? plusDays(-1) : data.today;
+        date.value = draft.date;
+      }), date),
+      h('p', { class: 'label' }, 'Follow up?'),
+      h('div', { class: 'field' }, choices('Follow up?', [['no', 'No'], ['1w', '1 week'], ['2w', '2 weeks'], ['pick', 'Pick a date']], draft.follow, (v) => {
+        draft.follow = v;
+        follow.hidden = v !== 'pick';
+        draft.followUp = v === '1w' ? plusDays(7) : v === '2w' ? plusDays(14) : '';
+        follow.value = draft.followUp;
+      }), follow),
       error, button)];
   }
 
