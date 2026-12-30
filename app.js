@@ -489,7 +489,6 @@
   function add() {
     if (!draft) startDraft('');
     const error = h('p', { class: 'error', role: 'alert' });
-    const byName = (list_) => list_.sort((a, b) => a.name.localeCompare(b.name)).map((p) => h('option', { value: p.id }, p.name));
     const chosen = person(draft.id);
     let who;
     if (chosen) {
@@ -497,7 +496,7 @@
         h('button', { class: 'small', type: 'button', 'aria-label': 'Change person', onclick: () => { draft.id = ''; render(); document.getElementById('who').focus(); } }, 'Change')));
     } else {
       const select = h('select', { id: 'who', onchange: (e) => { draft.id = e.target.value; render(); } }, h('option', { value: '' }, 'Choose a person'),
-        h('optgroup', { label: 'Active and Inconsistent' }, byName(data.people.filter(isCurrent))), h('optgroup', { label: 'Inactive' }, byName(data.people.filter((p) => !isCurrent(p)))));
+        data.people.slice().sort((a, b) => a.name.localeCompare(b.name)).map((p) => h('option', { value: p.id }, p.name)));
       select.value = '';
       who = h('div', { class: 'field' }, h('label', { for: 'who' }, 'Person'), select);
     }
