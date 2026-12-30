@@ -5,14 +5,14 @@ window.E3_DEMO = function () {
   const person = (id, name, status, o) => Object.assign({ id, name, birthday: null, birthYear: null, lastCheckIn: '', lastAttended: '', due: '', state: '', pointB: '', oldNote: '' }, o,
     { details: Object.assign({ Activity: 'Active', Status: status }, o.details) });
   const data = {
-    leader: 'Demo', role: 'leader', canSend: true, today: day(0),
+    leader: 'Demo', role: 'leader', canSend: true, today: day(0), goalYear: Number(day(6).slice(0, 4)), myGoal: '',
     stages: ['NF', 'Visitor', 'Guest', 'Incubation', 'Integration', 'GI', 'R', 'PTL', 'TL', 'ZM'],
     types: ['Check-in', 'Meet-up', 'Attended service/CG', 'Stage change', 'Life event', 'Prayer request', 'Point B'],
     fields: { 'Work Schedule / Off Days': 'text', 'Life Stage': ['Student', 'NS', 'Working', 'Between jobs', 'Other'], 'Brought By': 'text', 'First Visit': 'date', 'Food Choice': 'text', 'Allergies / Dietary Needs': 'text', 'Birthday Cake': 'text', 'Likes & Interests': 'text', 'Dislikes': 'text', 'Address': 'text' },
     people: [
       person('E3-901', 'Sample Amy', 'Guest', { state: 'Overdue', lastCheckIn: day(-21), due: day(-7), details: { 'Birthday Cake': 'Durian mousse' }, birthday: md(9), birthYear: 1999 }),
       person('E3-902', 'Sample Ben', 'R', { state: 'Due this week', lastCheckIn: day(-27), due: day(3), details: { 'Work Schedule / Off Days': 'Off on Wed' } }),
-      person('E3-903', 'Sample Cara', 'GI', { state: 'On track', lastCheckIn: day(-3), due: day(11), pointB: 'Serve in one ministry by June', details: { 'Work Schedule / Off Days': 'Shifts, off on Tue and Sun', 'Allergies / Dietary Needs': 'No seafood' } }),
+      person('E3-903', 'Sample Cara', 'GI', { state: 'On track', lastCheckIn: day(-3), due: day(11), pointB: 'Serve in one ministry by June', goal: 'Grow in serving others', details: { 'Work Schedule / Off Days': 'Shifts, off on Tue and Sun', 'Allergies / Dietary Needs': 'No seafood' } }),
       person('E3-904', 'Sample Dan', 'Integration', { state: 'No check-in yet', details: { Activity: 'Inconsistent' } }),
       person('E3-905', 'Sample Eve', 'Visitor', { details: { Activity: 'Inactive' }, oldNote: 'Came for Christmas' })],
     updates: [
@@ -31,7 +31,7 @@ window.E3_DEMO = function () {
   const reply = () => {
     const all = JSON.parse(JSON.stringify(data));
     if (!member) return { ok: true, data: all };
-    return { ok: true, data: { role: 'member', leader: all.leader, today: all.today, canSend: true, posts: all.posts.filter((p) => !p.leadersOnly || p.mine), birthdays: all.people.filter((p) => p.birthday).map((p) => ({ name: p.name, birthday: p.birthday })) } };
+    return { ok: true, data: { role: 'member', leader: all.leader, today: all.today, goalYear: all.goalYear, myGoal: all.myGoal, canSend: true, posts: all.posts.filter((p) => !p.leadersOnly || p.mine), birthdays: all.people.filter((p) => p.birthday).map((p) => ({ name: p.name, birthday: p.birthday })) } };
   };
   return async (action, d) => {
     await new Promise((r) => setTimeout(r, 1200));
@@ -46,6 +46,7 @@ window.E3_DEMO = function () {
     if (action === 'saveDetails') Object.keys(d.changes).forEach((k) => { p.details[k] = d.changes[k].to; });
     const q = d && data.posts.find((x) => x.id === d.id);
     if (action === 'addPost') data.posts.unshift(post('P-' + Date.now(), d.type, d.anonymous ? 'Anonymous' : data.leader, d.text, { date: day(0), leadersOnly: d.leadersOnly, mine: true, sent: d.send }));
+    if (action === 'saveGoal') data.myGoal = d.text.trim();
     if (action === 'pray') { q.prayed += d.on ? 1 : -1; q.iPrayed = d.on; }
     if (action === 'setAnswered') q.status = d.on ? 'Answered' : 'Open';
     if (action === 'hidePost' || action === 'removePost') data.posts.splice(data.posts.indexOf(q), 1);

@@ -193,14 +193,14 @@
     go(view.name === 'edit' ? { name: 'profile', id: view.id, from: view.from } : { name: view.from || 'home' });
   }
   function render() {
-    const screens = { home, people, profile, add, edit, posts, post, newPost };
+    const screens = { home, people, profile, add, edit, posts, post, newPost, goal };
     main.replaceChildren(...screens[view.name]().filter(Boolean));
     nav.hidden = false;
     const tabs = [['home', 'Home', 'home'], data.posts && ['posts', 'Prayer & Q&A', 'heart'], isLeader() && ['add', 'Add update', 'plus'], isLeader() && ['people', 'People', 'users']].filter(Boolean);
-    const at = view.name === 'post' || view.name === 'newPost' ? 'posts' : view.name;
+    const at = view.name === 'post' || view.name === 'newPost' ? 'posts' : view.name === 'goal' ? 'home' : view.name;
     nav.replaceChildren(...tabs.map(([name, label, pic]) =>
       h('button', { type: 'button', 'aria-current': at === name ? 'page' : null, onclick: () => { if (name === 'add') startDraft(''); go({ name }); } }, icon(pic), label)));
-    if (tg && tg.BackButton && initData) tg.BackButton[['profile', 'edit', 'post', 'newPost'].includes(view.name) ? 'show' : 'hide']();
+    if (tg && tg.BackButton && initData) tg.BackButton[['profile', 'edit', 'post', 'newPost', 'goal'].includes(view.name) ? 'show' : 'hide']();
   }
   const backButton = () => !initData && h('p', {}, h('button', { class: 'small', type: 'button', onclick: back }, 'Back'));
   const avatar = (p) => {
@@ -236,9 +236,33 @@
       h('p', { class: 'muted' }, WEEKDAYS[weekday(data.today)] + ', ' + niceDate(data.today)),
       choices('Show on Home', filters, homeShow, (v) => { homeShow = v; render(); main.querySelector('[aria-pressed=true]').focus({ preventScroll: true }); }),
     ].concat(leads ? pastoral(show) : [],
+      homeShow === 'all' ? goalCard() : [],
       data.posts && show('prayer') ? postSection('Prayer request', 'Prayer requests', 'No prayer requests right now.') : [],
       data.posts && show('questions') ? postSection('Question', 'Questions', 'No open questions.') : [],
       show('birthdays') ? birthdays() : []);
+  }
+  /** Only for accounts linked to a member. */
+  function goalCard() {
+    if (typeof data.myGoal !== 'string') return [];
+    return [h('h2', {}, 'My ' + data.goalYear + ' goal'), h('div', { class: 'list' }, h('div', { class: 'row' }, icon('flag'),
+      h('div', { class: 'grow' }, h('div', { class: 'note' }, data.myGoal || 'What are you hoping for in ' + data.goalYear + '?'), h('span', { class: 'sub' }, 'Only you and the leaders can see this')),
+      h('button', { class: 'small', type: 'button', 'aria-label': (data.myGoal ? 'Edit' : 'Add') + ' my goal', onclick: () => go({ name: 'goal', text: data.myGoal }) }, data.myGoal ? 'Edit' : 'Add')))];
+  }
+  function goal() {
+    const error = h('p', { class: 'error', role: 'alert' });
+    const text = h('textarea', { id: 'goal', maxlength: 300, placeholder: 'e.g. Read the Bible consistently', value: view.text, oninput: (e) => { view.text = e.target.value; } });
+    const button = h('button', { class: 'primary', type: 'submit' }, 'Save goal');
+    const submit = async (e) => {
+      e.preventDefault();
+      if (view.text.trim() !== data.myGoal) {
+        error.textContent = '';
+        error.textContent = await save('saveGoal', { year: data.goalYear, from: data.myGoal, text: view.text }, button, 'Saving your goal…', 'Goal saved');
+        if (error.textContent) return;
+      }
+      go({ name: 'home' });
+    };
+    return [backButton(), h('h1', {}, 'My ' + data.goalYear + ' goal'), h('form', { onsubmit: submit, novalidate: true },
+      h('div', { class: 'field' }, h('label', { for: 'goal' }, 'One goal for the year'), text, h('p', { class: 'muted after' }, 'Only you and the leaders can see this. You can change it any time, or clear it to remove it.')), error, button)];
   }
   function postSection(type, title, empty) {
     const all = data.posts.filter((p) => p.type === type && p.status === 'Open');
@@ -470,6 +494,7 @@
       h('div', { class: 'person' }, avatar(p), h('div', { class: 'grow' }, h('h1', {}, p.name), h('span', { class: 'sub' }, [d.Activity, checkIn].filter(Boolean).join(' · '))),
         h('button', { class: 'iconic', type: 'button', 'aria-label': 'Edit details', onclick: () => go({ name: 'edit', id: p.id, from: view.from }) }, icon('edit'))),
       journey(d.Status) || (d.Status && h('div', { class: 'card' }, pill(d.Status))),
+      p.goal && h('div', { class: 'card' }, h('span', { class: 'sub' }, data.goalYear + ' goal'), h('div', { class: 'note' }, p.goal)),
       p.pointB && h('div', { class: 'card' }, h('span', { class: 'sub' }, 'Point B'), h('div', { class: 'note' }, p.pointB)),
       quick.length > 0 && h('h2', {}, 'Good to know'),
       quick.length > 0 && h('div', { class: 'list' }, quick.map(([pic, label, text]) => h('div', { class: 'row' }, icon(pic), h('div', { class: 'grow note' }, h('span', { class: 'sr' }, label + ': '), text)))),
