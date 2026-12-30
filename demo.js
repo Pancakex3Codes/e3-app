@@ -33,10 +33,13 @@ window.E3_DEMO = function () {
   data.verseIdeas = [{ id: 'V-1', date: day(-1), ref: 'Sample 3:4', text: '', why: 'It helped me through a hard week.', name: 'Sample Amy', link }];
   const member = new URLSearchParams(location.search).get('as') === 'member';
   if (member) data.leader = 'Sample Amy';
+  const kinds = { ...data.fields, 'Telegram': 'text', 'Preferred Contact': ['Telegram', 'WhatsApp', 'Call', 'In person'] };
+  ['Brought By', 'First Visit'].forEach((k) => delete kinds[k]);
+  const myDetails = { 'Birthday Cake': 'Durian mousse' };
   const reply = () => {
     const all = JSON.parse(JSON.stringify(data));
     if (!member) return { ok: true, data: all };
-    return { ok: true, data: { role: 'member', leader: all.leader, today: all.today, verse: all.verse, goalYear: all.goalYear, myGoal: all.myGoal, canSend: true, posts: all.posts.filter((p) => !p.leadersOnly || p.mine), birthdays: all.people.filter((p) => p.birthday).map((p) => ({ name: p.name, birthday: p.birthday })) } };
+    return { ok: true, data: { role: 'member', leader: all.leader, today: all.today, verse: all.verse, goalYear: all.goalYear, myGoal: all.myGoal, myDetails: { ...myDetails }, myFields: kinds, canSend: true, posts: all.posts.filter((p) => !p.leadersOnly || p.mine), birthdays: all.people.filter((p) => p.birthday).map((p) => ({ name: p.name, birthday: p.birthday })) } };
   };
   return async (action, d) => {
     await new Promise((r) => setTimeout(r, 1200));
@@ -48,6 +51,7 @@ window.E3_DEMO = function () {
       if (d.type === 'Point B') p.pointB = d.text;
     }
     if (action === 'finishFollowUp') data.updates.find((u) => u.row === d.row).followUpStatus = 'Done';
+    if (action === 'saveMyDetails') Object.keys(d.changes).forEach((k) => { myDetails[k] = d.changes[k].to; });
     if (action === 'saveDetails') Object.keys(d.changes).forEach((k) => { p.details[k] = d.changes[k].to; });
     const q = d && data.posts.find((x) => x.id === d.id);
     if (action === 'addPost') data.posts.unshift(post('P-' + Date.now(), d.type, d.anonymous ? 'Anonymous' : data.leader, d.text, { date: day(0), leadersOnly: d.leadersOnly, mine: true, sent: d.send }));

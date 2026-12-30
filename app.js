@@ -195,14 +195,14 @@
     go(view.name === 'edit' ? { name: 'profile', id: view.id, from: view.from } : { name: view.from || 'home' });
   }
   function render() {
-    const screens = { home, people, profile, add, edit, posts, post, newPost, goal, suggest };
+    const screens = { home, people, profile, add, edit, posts, post, newPost, goal, suggest, mine };
     main.replaceChildren(...screens[view.name]().filter(Boolean));
     nav.hidden = false;
     const tabs = [['home', 'Home', 'home'], data.posts && ['posts', 'Prayer & Q&A', 'heart'], isLeader() && ['add', 'Add update', 'plus'], isLeader() && ['people', 'People', 'users']].filter(Boolean);
-    const at = view.name === 'post' || view.name === 'newPost' ? 'posts' : view.name === 'goal' || view.name === 'suggest' ? 'home' : view.name;
+    const at = view.name === 'post' || view.name === 'newPost' ? 'posts' : ['goal', 'suggest', 'mine'].includes(view.name) ? 'home' : view.name;
     nav.replaceChildren(...tabs.map(([name, label, pic]) =>
       h('button', { type: 'button', 'aria-current': at === name ? 'page' : null, onclick: () => { if (name === 'add') startDraft(''); go({ name }); } }, icon(pic), label)));
-    if (tg && tg.BackButton && initData) tg.BackButton[['profile', 'edit', 'post', 'newPost', 'goal', 'suggest'].includes(view.name) ? 'show' : 'hide']();
+    if (tg && tg.BackButton && initData) tg.BackButton[['profile', 'edit', 'post', 'newPost', 'goal', 'suggest', 'mine'].includes(view.name) ? 'show' : 'hide']();
   }
   const backButton = () => !initData && h('p', {}, h('button', { class: 'small', type: 'button', onclick: back }, 'Back'));
   const avatar = (p) => {
@@ -240,6 +240,7 @@
     ].concat(leads ? pastoral(show) : [],
       homeShow === 'all' ? verseCard() : [],
       homeShow === 'all' ? goalCard() : [],
+      homeShow === 'all' ? mineCard() : [],
       data.posts && show('prayer') ? postSection('Prayer request', 'Prayer requests', 'No prayer requests right now.') : [],
       data.posts && show('questions') ? postSection('Question', 'Questions', 'No open questions.') : [],
       show('birthdays') ? birthdays() : []);
@@ -315,6 +316,13 @@
     return [h('h2', {}, 'My ' + data.goalYear + ' goal'), h('div', { class: 'list' }, h('div', { class: 'row' }, icon('flag'),
       h('div', { class: 'grow' }, h('div', { class: 'note' }, data.myGoal || 'What are you hoping for in ' + data.goalYear + '?'), h('span', { class: 'sub' }, 'Only you and the leaders can see this')),
       h('button', { class: 'small', type: 'button', 'aria-label': (data.myGoal ? 'Edit' : 'Add') + ' my goal', onclick: () => go({ name: 'goal', text: data.myGoal }) }, data.myGoal ? 'Edit' : 'Add')))];
+  }
+  function mineCard() {
+    if (!data.myDetails) return [];
+    const filled = Object.values(data.myDetails).filter(Boolean).length;
+    return [h('h2', {}, 'My profile'), h('div', { class: 'list' }, h('div', { class: 'row' }, icon('edit'),
+      h('div', { class: 'grow' }, h('div', { class: 'note' }, 'Work schedule, food, allergies, likes and more'), h('span', { class: 'sub' }, filled + ' of ' + Object.keys(data.myFields).length + ' filled in · only you and the leaders can see this')),
+      h('button', { class: 'small', type: 'button', 'aria-label': 'Update my profile', onclick: () => go({ name: 'mine' }) }, 'Update')))];
   }
   function goal() {
     const error = h('p', { class: 'error', role: 'alert' });
@@ -640,10 +648,17 @@
   function edit() {
     const p = person(view.id);
     if (!p) return profile();
+    return detailsForm('Edit ' + p.name, null, data.fields, p.details, (changes) => ['saveDetails', { id: p.id, changes }], { name: 'profile', id: p.id, from: view.from });
+  }
+  function mine() {
+    return detailsForm('My profile', 'Only you and the leaders can see this. Fill in what you like. If your name or birthday is wrong, tell a leader.',
+      data.myFields, data.myDetails, (changes) => ['saveMyDetails', { changes }], { name: 'home' });
+  }
+  function detailsForm(title, hint, kinds, values, request, next) {
     const inputs = {};
     const error = h('p', { class: 'error', role: 'alert' });
-    const fields = Object.entries(data.fields).map(([name, kind], i) => {
-      const value = p.details[name] || '';
+    const fields = Object.entries(kinds).map(([name, kind], i) => {
+      const value = values[name] || '';
       const id = 'f' + i;
       let input;
       if (Array.isArray(kind)) {
@@ -661,14 +676,15 @@
       Object.entries(inputs).forEach(([name, x]) => { if (x.input.value !== x.start) changes[name] = { from: x.from, to: x.input.value.trim() }; });
       if (Object.keys(changes).length) {
         error.textContent = '';
-        error.textContent = await save('saveDetails', { id: p.id, changes }, button, 'Saving details…', 'Details saved');
+        const [action, payload] = request(changes);
+        error.textContent = await save(action, payload, button, 'Saving details…', 'Details saved');
         if (error.textContent) return;
       }
-      go({ name: 'profile', id: p.id, from: view.from });
+      go(next);
       if (!Object.keys(changes).length) toast('Nothing changed');
     };
-    return [backButton(),
-      h('h1', {}, 'Edit ' + p.name), h('form', { onsubmit: submit, novalidate: true }, fields, error, button)];
+    return [backButton(), h('h1', {}, title), hint && h('p', { class: 'muted' }, hint),
+      h('form', { onsubmit: submit, novalidate: true }, fields, error, button)];
   }
 
   // ── Start ──
