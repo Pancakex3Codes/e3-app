@@ -37,6 +37,8 @@
   let filter = { text: '', activity: 'Active', stage: '', due: false };
   let draft = null;
   let postDraft = null;
+  let verseDraft = null;
+  let hideLevel = 0;
   let homeShow = 'all';
   let postShow = 'Prayer request';
   let notice = '';
@@ -193,14 +195,14 @@
     go(view.name === 'edit' ? { name: 'profile', id: view.id, from: view.from } : { name: view.from || 'home' });
   }
   function render() {
-    const screens = { home, people, profile, add, edit, posts, post, newPost, goal };
+    const screens = { home, people, profile, add, edit, posts, post, newPost, goal, suggest };
     main.replaceChildren(...screens[view.name]().filter(Boolean));
     nav.hidden = false;
     const tabs = [['home', 'Home', 'home'], data.posts && ['posts', 'Prayer & Q&A', 'heart'], isLeader() && ['add', 'Add update', 'plus'], isLeader() && ['people', 'People', 'users']].filter(Boolean);
-    const at = view.name === 'post' || view.name === 'newPost' ? 'posts' : view.name === 'goal' ? 'home' : view.name;
+    const at = view.name === 'post' || view.name === 'newPost' ? 'posts' : view.name === 'goal' || view.name === 'suggest' ? 'home' : view.name;
     nav.replaceChildren(...tabs.map(([name, label, pic]) =>
       h('button', { type: 'button', 'aria-current': at === name ? 'page' : null, onclick: () => { if (name === 'add') startDraft(''); go({ name }); } }, icon(pic), label)));
-    if (tg && tg.BackButton && initData) tg.BackButton[['profile', 'edit', 'post', 'newPost', 'goal'].includes(view.name) ? 'show' : 'hide']();
+    if (tg && tg.BackButton && initData) tg.BackButton[['profile', 'edit', 'post', 'newPost', 'goal', 'suggest'].includes(view.name) ? 'show' : 'hide']();
   }
   const backButton = () => !initData && h('p', {}, h('button', { class: 'small', type: 'button', onclick: back }, 'Back'));
   const avatar = (p) => {
@@ -236,10 +238,76 @@
       h('p', { class: 'muted' }, WEEKDAYS[weekday(data.today)] + ', ' + niceDate(data.today)),
       choices('Show on Home', filters, homeShow, (v) => { homeShow = v; render(); main.querySelector('[aria-pressed=true]').focus({ preventScroll: true }); }),
     ].concat(leads ? pastoral(show) : [],
+      homeShow === 'all' ? verseCard() : [],
       homeShow === 'all' ? goalCard() : [],
       data.posts && show('prayer') ? postSection('Prayer request', 'Prayer requests', 'No prayer requests right now.') : [],
       data.posts && show('questions') ? postSection('Question', 'Questions', 'No open questions.') : [],
       show('birthdays') ? birthdays() : []);
+  }
+  // ── Memory verse ──
+  const bibleLink = (v, label) => h('a', { class: 'link', href: v.link, target: '_blank', rel: 'noopener' }, label);
+  /** Hides about a third more of the words at each level, spread out so the verse keeps its shape. */
+  function verseWords(text) {
+    let n = 0;
+    return text.split(/(\s+)/).map((w) => {
+      if (!/[\p{L}\p{N}]/u.test(w)) return w;
+      const hidden = [1, 0, 2][n++ % 3] < hideLevel;
+      return hidden ? h('span', { class: 'gap' }, h('span', { 'aria-hidden': 'true' }, w), h('span', { class: 'sr' }, 'blank')) : w;
+    });
+  }
+  function verseCard() {
+    if (data.verse === undefined) return [];
+    const v = data.verse;
+    const suggestButton = h('button', { class: 'small', type: 'button', onclick: () => { verseDraft = verseDraft || { ref: '', text: '', why: '', requestId: newId() }; go({ name: 'suggest' }); } }, 'Suggest a verse');
+    if (!v) return [h('h2', {}, 'Memory verse'), h('div', { class: 'card' }, h('p', { class: 'muted' }, 'No verse planned for this week yet.'), h('div', { class: 'acts' }, suggestButton))].concat(verseIdeas());
+    const words = h('p', { class: 'verse' });
+    const LABELS = ['Hide some words', 'Hide more', 'Hide all', 'Show all'];
+    const hide = v.text && h('button', { class: 'small', type: 'button', onclick: () => { hideLevel = (hideLevel + 1) % 4; paint(); } });
+    const paint = () => { words.replaceChildren(...verseWords(v.text)); hide.textContent = LABELS[hideLevel]; };
+    if (v.text) paint();
+    return [h('h2', {}, v.week > data.today ? 'Memory verse for ' + niceDate(v.week) : 'This week\u2019s memory verse'), h('div', { class: 'card' },
+      h('div', { class: 'post-top' }, h('strong', { class: 'grow' }, v.ref), v.theme && h('span', { class: 'pill st-teal' }, v.theme)),
+      v.text && words,
+      v.pickedBy && h('p', { class: 'muted' }, 'Picked by ' + v.pickedBy),
+      h('p', { class: 'muted' }, bibleLink(v, 'Read it in ' + v.version)),
+      v.context && h('p', { class: 'note' }, v.context),
+      v.readings && h('p', { class: 'note' }, h('b', {}, 'Readings: '), v.readings),
+      v.question && h('p', { class: 'note' }, h('b', {}, 'Think about: '), v.question),
+      h('div', { class: 'acts' }, hide, suggestButton))].concat(verseIdeas());
+  }
+  /** Suggestions waiting for a leader. */
+  function verseIdeas() {
+    if (!data.verseIdeas || !data.verseIdeas.length) return [];
+    const act = async (action, payload, button, label, done) => { const problem = await save(action, payload, button, label, done); if (problem) toast(problem); else go({ name: 'home' }); };
+    return [h('h2', {}, 'Verse suggestions'), !data.nextPick && h('p', { class: 'muted' }, 'There is no open member pick week. Add one in the Memory Verses tab to use these.'),
+      ...data.verseIdeas.map((s) => h('div', { class: 'card' },
+        h('div', { class: 'post-top' }, h('strong', { class: 'grow' }, s.ref), h('span', { class: 'muted' }, s.name)),
+        s.text && h('p', { class: 'note' }, s.text), s.why && h('p', { class: 'note muted' }, s.why),
+        h('p', { class: 'muted' }, bibleLink(s, 'Check it on Bible Gateway')),
+        h('div', { class: 'acts' },
+          data.nextPick && h('button', { class: 'small', type: 'button', onclick: (e) => act('pickVerse', { id: s.id, week: data.nextPick }, e.currentTarget, 'Setting the verse…', 'Verse set') }, 'Use for ' + niceDate(data.nextPick)),
+          h('button', { class: 'small', type: 'button', 'aria-label': 'Do not use ' + s.ref, onclick: (e) => act('passVerse', { id: s.id }, e.currentTarget, 'Removing the suggestion…', 'Removed') }, 'Don\u2019t use'))))];
+  }
+  function suggest() {
+    const error = h('p', { class: 'error', role: 'alert' });
+    const d = verseDraft;
+    const field = (key, tag, label, attrs, hint) => h('div', { class: 'field' }, h('label', { for: 'v-' + key }, label),
+      h(tag, Object.assign({ id: 'v-' + key, value: d[key], oninput: (e) => { d[key] = e.target.value; } }, attrs)), hint && h('p', { class: 'muted' }, hint));
+    const button = h('button', { class: 'primary', type: 'submit' }, 'Send suggestion');
+    const submit = async (e) => {
+      e.preventDefault();
+      error.textContent = d.ref.trim() ? '' : 'Add the verse reference, e.g. Psalm 23:1.';
+      if (!error.textContent) error.textContent = await save('suggestVerse', d, button, 'Sending your suggestion…', 'Suggestion sent');
+      if (error.textContent) return;
+      verseDraft = null;
+      go({ name: 'home' });
+    };
+    return [backButton(), h('h1', {}, 'Suggest a verse'), h('p', { class: 'muted' }, 'One verse a month is picked from the CG. Leaders will see your name, and it is shown with the verse if yours is picked.'),
+      h('form', { onsubmit: submit, novalidate: true },
+        field('ref', 'input', 'Which verse?', { type: 'text', maxlength: 60, placeholder: 'e.g. Psalm 23:1', autocomplete: 'off' }),
+        field('why', 'textarea', 'Why this verse? (optional)', { maxlength: 300 }, 'If it is picked, everyone sees this too.'),
+        field('text', 'textarea', 'Words of the verse (optional)', { maxlength: 800 }, 'NLT if you can, so everyone memorises the same words.'),
+        error, button)];
   }
   /** Only for accounts linked to a member. */
   function goalCard() {

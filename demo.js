@@ -26,12 +26,17 @@ window.E3_DEMO = function () {
     post('P-3', 'Question', 'Sample Ben', 'How do I start reading the Bible if I keep losing track?', { replies: [{ id: 'R-1', date: day(0), name: 'Demo', leader: true, text: 'Try Mark first, one chapter a day.', mine: true }] }),
     post('P-4', 'Prayer request', 'Anonymous', 'Something I would like only the leaders to know.', { date: day(-4), leadersOnly: true, prayed: 1 }),
     post('P-5', 'Prayer request', 'Sample Amy', 'Exams are over, thank you for praying!', { date: day(-12), status: 'Answered', prayed: 8 })];
+  const thisMonday = -((new Date().getDay() + 6) % 7);
+  const link = 'https://www.biblegateway.com/passage/?search=Sample&version=NLT';
+  data.verse = { week: day(thisMonday), theme: 'Sample theme', ref: 'Sample 1:2', text: 'These are made-up words standing in for a verse, so you can try hiding them.', readings: 'Sample 1–5', context: 'Two short lines about who wrote it and why it matters.', question: 'What would change this week if you believed this?', pickedBy: '', link, version: 'NLT' };
+  data.nextPick = day(thisMonday + 21);
+  data.verseIdeas = [{ id: 'V-1', date: day(-1), ref: 'Sample 3:4', text: '', why: 'It helped me through a hard week.', name: 'Sample Amy', link }];
   const member = new URLSearchParams(location.search).get('as') === 'member';
   if (member) data.leader = 'Sample Amy';
   const reply = () => {
     const all = JSON.parse(JSON.stringify(data));
     if (!member) return { ok: true, data: all };
-    return { ok: true, data: { role: 'member', leader: all.leader, today: all.today, goalYear: all.goalYear, myGoal: all.myGoal, canSend: true, posts: all.posts.filter((p) => !p.leadersOnly || p.mine), birthdays: all.people.filter((p) => p.birthday).map((p) => ({ name: p.name, birthday: p.birthday })) } };
+    return { ok: true, data: { role: 'member', leader: all.leader, today: all.today, verse: all.verse, goalYear: all.goalYear, myGoal: all.myGoal, canSend: true, posts: all.posts.filter((p) => !p.leadersOnly || p.mine), birthdays: all.people.filter((p) => p.birthday).map((p) => ({ name: p.name, birthday: p.birthday })) } };
   };
   return async (action, d) => {
     await new Promise((r) => setTimeout(r, 1200));
@@ -52,6 +57,9 @@ window.E3_DEMO = function () {
     if (action === 'hidePost' || action === 'removePost') data.posts.splice(data.posts.indexOf(q), 1);
     if (action === 'addReply') q.replies.push({ id: 'R-' + Date.now(), date: day(0), name: q.mine ? q.name : data.leader, leader: !member && !(q.mine && q.name === 'Anonymous'), text: d.text, mine: true });
     if (action === 'removeReply') data.posts.forEach((x) => { x.replies = x.replies.filter((y) => y.id !== d.id); });
+    if (action === 'suggestVerse') data.verseIdeas.push({ id: 'V-' + Date.now(), date: day(0), ref: d.ref, text: d.text, why: d.why, name: data.leader, link });
+    if (action === 'pickVerse' || action === 'passVerse') data.verseIdeas = data.verseIdeas.filter((s) => s.id !== d.id);
+    if (action === 'pickVerse') data.nextPick = '';
     return reply();
   };
 };

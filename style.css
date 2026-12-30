@@ -104,3 +104,6 @@ select { -webkit-appearance: none; appearance: none; padding-right: 40px; text-o
 .field > .chips + .muted, .field > .muted { margin: 0; }
 nav button { font-size: 12px; white-space: nowrap; }
 .four { display: grid; grid-template-columns: repeat(4, auto); gap: 6px; margin-bottom: 14px; } .four .chip { padding: 8px 4px; font-size: 14px; }
+.verse { font-size: 18px; line-height: 1.6; margin: 8px 0; white-space: pre-line; overflow-wrap: anywhere; }
+.gap { border-radius: 4px; background: var(--line); } .gap > [aria-hidden] { visibility: hidden; }
+.card > p { margin: 6px 0 0; } .link { color: color-mix(in srgb, var(--accent) 70%, var(--text)); display: inline-block; padding: 4px 0; }
