@@ -39,6 +39,7 @@
   let postDraft = null;
   let verseDraft = null;
   let feedbackDraft = null;
+  let shareDraft = null;
   let hideLevel = 0;
   let homeShow = 'all';
   let postShow = 'Prayer request';
@@ -196,10 +197,10 @@
     go(view.name === 'edit' ? { name: 'profile', id: view.id, from: view.from } : { name: view.from || 'home' });
   }
   function render() {
-    const screens = { home, people, profile, add, edit, posts, post, newPost, goal, suggest, mine, feedback };
+    const screens = { home, people, profile, add, edit, posts, post, newPost, goal, suggest, mine, feedback, share };
     main.replaceChildren(...screens[view.name]().filter(Boolean));
     nav.hidden = false;
-    const tabs = [['home', 'Home', 'home'], data.posts && ['posts', 'Prayer & Q&A', 'heart'], isLeader() && ['add', 'Add update', 'plus'], isLeader() && ['people', 'People', 'users']].filter(Boolean);
+    const tabs = [['home', 'Home', 'home'], data.posts && ['posts', 'Prayer & Q&A', 'heart'], isLeader() ? ['add', 'Add update', 'plus'] : data.names && ['share', 'Add update', 'plus'], isLeader() && ['people', 'People', 'users']].filter(Boolean);
     const at = view.name === 'post' || view.name === 'newPost' ? 'posts' : ['goal', 'suggest', 'mine', 'feedback'].includes(view.name) ? 'home' : view.name;
     nav.replaceChildren(...tabs.map(([name, label, pic]) =>
       h('button', { type: 'button', 'aria-current': at === name ? 'page' : null, onclick: () => { if (name === 'add') startDraft(''); go({ name }); } }, icon(pic), label)));
@@ -435,7 +436,7 @@
     ], !show('followups') || (homeShow === 'all' && !follow.length) ? [] : [
       h('h2', {}, 'Follow-ups'),
       list(follow.map((u) => h('div', { class: 'split' },
-        personRow(person(u.id), relative(u.followUp) + (daysFrom(u.followUp) < 0 ? ' (late)' : '') + ' · ' + u.text, daysFrom(u.followUp) < 0 ? 'red' : ''),
+        personRow(person(u.id), relative(u.followUp) + (daysFrom(u.followUp) < 0 ? ' (late)' : '') + (u.by.endsWith(' (member)') ? ' · from ' + u.by.slice(0, -9) : '') + ' · ' + u.text, daysFrom(u.followUp) < 0 ? 'red' : ''),
         h('button', { class: 'small', type: 'button', 'aria-label': 'Mark follow-up with ' + person(u.id).name + ' as done', onclick: (e) => finish(u, e.currentTarget) }, 'Done'))), 'No open follow-ups.'),
     ]);
   }
@@ -640,6 +641,38 @@
   function startDraft(id) {
     if (draft && draft.text && (!id || id === draft.id)) return; // keep an unfinished note
     draft = { requestId: newId(), id, type: 'Check-in', date: data.today, when: 'today', text: '', stage: '', followUp: '', follow: 'no' };
+  }
+  /** A member's update about themselves or someone else. Only leaders can read it. */
+  function share() {
+    const d = shareDraft = shareDraft || { requestId: newId(), self: true, id: '', type: 'Life event', text: '' };
+    const error = h('p', { class: 'error', role: 'alert' });
+    const note = h('p', { class: 'muted' });
+    const select = h('select', { id: 'about', onchange: (e) => { d.id = e.target.value; } }, h('option', { value: '' }, 'Choose a person'),
+      data.names.filter((p) => p.id !== data.me).sort((a, b) => a.name.localeCompare(b.name)).map((p) => h('option', { value: p.id }, p.name)));
+    select.value = d.id;
+    const whoField = h('div', { class: 'field' }, h('label', { for: 'about' }, 'Person'), select);
+    const text = h('textarea', { id: 'share-text', maxlength: 2000, value: d.text, oninput: (e) => { d.text = e.target.value; } });
+    const paint = () => {
+      whoField.hidden = d.self;
+      text.placeholder = d.type === 'Prayer request' ? HINT[d.type] : d.self ? 'New job, exams, NS, family news, or how you are doing' : 'What is happening with them, or how are they doing?';
+      note.textContent = 'Only the leaders can read this, and they will see your name.' + (d.self ? '' : ' Please check that the person is happy for you to share it.');
+    };
+    const button = h('button', { class: 'primary', type: 'submit' }, 'Send to leaders');
+    const submit = async (e) => {
+      e.preventDefault();
+      error.textContent = !d.self && !d.id ? 'Choose who this is about.' : !d.text.trim() ? 'Write a short update.' : '';
+      if (!error.textContent) error.textContent = await save('shareUpdate', { requestId: d.requestId, id: d.self ? data.me : d.id, type: d.type, text: d.text }, button, 'Sending your update…', 'Sent to the leaders');
+      if (error.textContent) return;
+      shareDraft = null;
+      go({ name: 'home' });
+    };
+    paint();
+    return [h('h1', {}, 'Add update'), h('form', { onsubmit: submit, novalidate: true },
+      h('div', { class: 'field' }, h('p', { class: 'label' }, 'Who is it about?'), choices('Who is it about?', [[true, 'Myself'], [false, 'Someone else']], d.self, (v) => { d.self = v; paint(); })),
+      whoField,
+      h('div', { class: 'field' }, h('p', { class: 'label' }, 'What is it?'), choices('What is it?', [['Life event', 'News or how it\u2019s going'], ['Prayer request', 'Prayer']], d.type, (v) => { d.type = v; paint(); })),
+      h('div', { class: 'field' }, h('label', { for: 'share-text' }, 'Update'), text, note),
+      error, button)];
   }
   function add() {
     if (!draft) startDraft('');

@@ -17,7 +17,8 @@ window.E3_DEMO = function () {
       person('E3-905', 'Sample Eve', 'Visitor', { details: { Activity: 'Inactive' }, oldNote: 'Came for Christmas' })],
     updates: [
       { row: 2, id: 'E3-903', date: day(-3), type: 'Check-in', text: 'Started a new job.\nStill settling in.', stage: '', followUp: day(2), followUpStatus: 'Open', by: 'Demo' },
-      { row: 3, id: 'E3-903', date: day(-40), type: 'Stage change', text: 'Integration to GI', stage: 'GI', followUp: '', followUpStatus: '', by: 'Demo' }],
+      { row: 3, id: 'E3-903', date: day(-40), type: 'Stage change', text: 'Integration to GI', stage: 'GI', followUp: '', followUpStatus: '', by: 'Demo' },
+      { row: 4, id: 'E3-902', date: day(0), type: 'Life event', text: 'Ben starts a new job on Monday.', stage: '', followUp: day(0), followUpStatus: 'Open', by: 'Sample Amy (member)' }],
   };
   const post = (id, type, name, text, o) => Object.assign({ id, type, name, text, date: day(-1), leadersOnly: false, status: 'Open', sent: false, mine: false, prayed: 0, iPrayed: false, replies: [] }, o);
   data.posts = [
@@ -43,7 +44,7 @@ window.E3_DEMO = function () {
   const reply = () => {
     const all = JSON.parse(JSON.stringify(data));
     if (!member) return { ok: true, data: all };
-    return { ok: true, data: { role: 'member', leader: all.leader, today: all.today, feedbackAbout: all.feedbackAbout, feedbackLeaders: all.feedbackLeaders, verse: all.verse, goalYear: all.goalYear, myGoal: all.myGoal, myDetails: { ...myDetails }, myFields: kinds, canSend: true, posts: all.posts.filter((p) => !p.leadersOnly || p.mine), birthdays: all.people.filter((p) => p.birthday).map((p) => ({ name: p.name, birthday: p.birthday })) } };
+    return { ok: true, data: { role: 'member', leader: all.leader, today: all.today, feedbackAbout: all.feedbackAbout, feedbackLeaders: all.feedbackLeaders, verse: all.verse, goalYear: all.goalYear, myGoal: all.myGoal, myDetails: { ...myDetails }, myFields: kinds, me: 'E3-901', names: all.people.map((p) => ({ id: p.id, name: p.name })), canSend: true, posts: all.posts.filter((p) => !p.leadersOnly || p.mine), birthdays: all.people.filter((p) => p.birthday).map((p) => ({ name: p.name, birthday: p.birthday })) } };
   };
   return async (action, d) => {
     await new Promise((r) => setTimeout(r, 1200));
@@ -68,6 +69,7 @@ window.E3_DEMO = function () {
     if (action === 'suggestVerse') data.verseIdeas.push({ id: 'V-' + Date.now(), date: day(0), ref: d.ref, text: d.text, why: d.why, name: data.leader, link });
     if (action === 'pickVerse' || action === 'passVerse') data.verseIdeas = data.verseIdeas.filter((s) => s.id !== d.id);
     if (action === 'pickVerse') data.nextPick = '';
+    if (action === 'shareUpdate') data.updates.push({ row: data.updates.length + 2, id: d.id, date: day(0), type: d.type, text: d.text, stage: '', followUp: day(0), followUpStatus: 'Open', by: data.leader + ' (member)' });
     if (action === 'addFeedback') data.feedback.unshift({ id: 'F-' + Date.now(), date: day(0), about: d.about, text: d.text, name: d.anonymous ? 'Anonymous' : data.leader, sharedWith: d.leaders.join(', '), canFinish: !d.anonymous });
     if (action === 'finishFeedback') data.feedback = data.feedback.filter((f) => f.id !== d.id);
     return reply();
