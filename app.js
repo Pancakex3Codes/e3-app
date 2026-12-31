@@ -38,6 +38,7 @@
   let draft = null;
   let postDraft = null;
   let verseDraft = null;
+  let feedbackDraft = null;
   let hideLevel = 0;
   let homeShow = 'all';
   let postShow = 'Prayer request';
@@ -195,14 +196,14 @@
     go(view.name === 'edit' ? { name: 'profile', id: view.id, from: view.from } : { name: view.from || 'home' });
   }
   function render() {
-    const screens = { home, people, profile, add, edit, posts, post, newPost, goal, suggest, mine };
+    const screens = { home, people, profile, add, edit, posts, post, newPost, goal, suggest, mine, feedback };
     main.replaceChildren(...screens[view.name]().filter(Boolean));
     nav.hidden = false;
     const tabs = [['home', 'Home', 'home'], data.posts && ['posts', 'Prayer & Q&A', 'heart'], isLeader() && ['add', 'Add update', 'plus'], isLeader() && ['people', 'People', 'users']].filter(Boolean);
-    const at = view.name === 'post' || view.name === 'newPost' ? 'posts' : ['goal', 'suggest', 'mine'].includes(view.name) ? 'home' : view.name;
+    const at = view.name === 'post' || view.name === 'newPost' ? 'posts' : ['goal', 'suggest', 'mine', 'feedback'].includes(view.name) ? 'home' : view.name;
     nav.replaceChildren(...tabs.map(([name, label, pic]) =>
       h('button', { type: 'button', 'aria-current': at === name ? 'page' : null, onclick: () => { if (name === 'add') startDraft(''); go({ name }); } }, icon(pic), label)));
-    if (tg && tg.BackButton && initData) tg.BackButton[['profile', 'edit', 'post', 'newPost', 'goal', 'suggest', 'mine'].includes(view.name) ? 'show' : 'hide']();
+    if (tg && tg.BackButton && initData) tg.BackButton[['profile', 'edit', 'post', 'newPost', 'goal', 'suggest', 'mine', 'feedback'].includes(view.name) ? 'show' : 'hide']();
   }
   const backButton = () => !initData && h('p', {}, h('button', { class: 'small', type: 'button', onclick: back }, 'Back'));
   const avatar = (p) => {
@@ -231,7 +232,7 @@
 
   function home() {
     const leads = isLeader();
-    const filters = [['all', 'All'], leads && ['checkins', 'Check-ins'], leads && ['followups', 'Follow-ups'], data.posts && ['prayer', 'Prayer'], data.posts && ['questions', 'Questions'], ['birthdays', 'Birthdays']].filter(Boolean);
+    const filters = [['all', 'All'], leads && ['checkins', 'Check-ins'], leads && ['followups', 'Follow-ups'], data.feedback && data.feedback.length && ['feedback', 'Feedback'], data.posts && ['prayer', 'Prayer'], data.posts && ['questions', 'Questions'], ['birthdays', 'Birthdays']].filter(Boolean);
     const show = (name) => homeShow === 'all' || homeShow === name;
     return [
       h('h1', { class: 'tight' }, 'Hi ' + data.leader),
@@ -243,7 +244,60 @@
       homeShow === 'all' ? mineCard() : [],
       data.posts && show('prayer') ? postSection('Prayer request', 'Prayer requests', 'No prayer requests right now.') : [],
       data.posts && show('questions') ? postSection('Question', 'Questions', 'No open questions.') : [],
-      show('birthdays') ? birthdays() : []);
+      show('birthdays') ? birthdays() : [],
+      show('feedback') ? feedbackInbox() : [],
+      homeShow === 'all' ? feedbackCard() : []);
+  }
+  // ── Feedback ──
+  function feedbackCard() {
+    if (!data.feedbackAbout) return [];
+    const start = () => { feedbackDraft = feedbackDraft || { requestId: newId(), about: '', text: '', anonymous: null, leaders: [] }; go({ name: 'feedback' }); };
+    return [h('h2', {}, 'Got feedback?'), h('div', { class: 'list' }, h('div', { class: 'row' }, icon('message'),
+      h('div', { class: 'grow' }, h('div', { class: 'note' }, 'Tell us what is going well or what could be better'), h('span', { class: 'sub' }, 'With your name or anonymously')),
+      h('button', { class: 'small', type: 'button', onclick: start }, 'Give feedback')))];
+  }
+  /** Open feedback, for leaders. */
+  function feedbackInbox() {
+    if (!data.feedback || !data.feedback.length) return homeShow === 'feedback' ? [h('div', { class: 'empty' }, 'No new feedback.')] : [];
+    const finish = async (id, button) => { const problem = await save('finishFeedback', { id }, button, 'Marking as done…', 'Marked as done'); if (problem) toast(problem); else go({ name: 'home' }); };
+    return [h('h2', {}, 'New feedback'), ...data.feedback.map((f) => h('div', { class: 'card' },
+      h('div', { class: 'post-top' }, h('strong', { class: 'grow' }, f.name), h('span', { class: 'pill st-teal' }, f.about), h('span', { class: 'muted' }, relative(f.date))),
+      h('p', { class: 'note' }, f.text),
+      f.sharedWith && h('p', { class: 'muted' }, f.secret ? 'Sent anonymously. Only shared with: ' + f.sharedWith + '. Please keep their name private.' : f.sharedWith + ' can follow up with this person.'),
+      f.canFinish && h('div', { class: 'acts' }, h('button', { class: 'small', type: 'button', 'aria-label': 'Mark feedback from ' + f.name + ' as done', onclick: (e) => finish(f.id, e.currentTarget) }, 'Mark as done'))))];
+  }
+  function feedback() {
+    const d = feedbackDraft;
+    const error = h('p', { class: 'error', role: 'alert' });
+    const nameNote = h('p', { class: 'muted' });
+    const paint = () => {
+      nameNote.textContent = d.anonymous === null ? 'Only the leaders can read your feedback.'
+        : d.anonymous ? 'The other leaders see \u201cAnonymous\u201d and who you chose. People may still guess from what you write.' : 'All the leaders will see your name and feedback.';
+      leaderField.hidden = !d.anonymous;
+    };
+    d.leaders = d.leaders.filter((n) => data.feedbackLeaders.includes(n));
+    const leaderField = h('div', { class: 'field' }, h('p', { class: 'label' }, 'Who can know it\u2019s you?'),
+      h('div', { class: 'chips', role: 'group', 'aria-label': 'Leaders who can see your name' }, data.feedbackLeaders.map((n) => h('button', { class: 'chip', type: 'button', 'aria-pressed': String(d.leaders.includes(n)), onclick: (e) => {
+        d.leaders = d.leaders.includes(n) ? d.leaders.filter((x) => x !== n) : d.leaders.concat(n);
+        e.currentTarget.setAttribute('aria-pressed', String(d.leaders.includes(n)));
+      } }, n))),
+      h('p', { class: 'muted' }, data.feedbackLeaders.length ? 'Choose at least one, so someone can follow up with you.' : 'No other leader is using the app yet, so this can\u2019t be sent anonymously.'));
+    const text = h('textarea', { id: 'feedback-text', maxlength: 1000, placeholder: 'What is going well? What could be better?', value: d.text, oninput: (e) => { d.text = e.target.value; } });
+    const button = h('button', { class: 'primary', type: 'submit' }, 'Send feedback');
+    const submit = async (e) => {
+      e.preventDefault();
+      error.textContent = !d.about ? 'Choose what your feedback is about.' : !d.text.trim() ? 'Write something first.' : d.anonymous === null ? 'Choose your name or Anonymous.' : d.anonymous && !d.leaders.length ? 'Choose at least one leader who can know it\u2019s you.' : '';
+      if (!error.textContent) error.textContent = await save('addFeedback', { ...d, leaders: d.anonymous ? d.leaders : [] }, button, 'Sending your feedback…', 'Feedback sent');
+      if (error.textContent) return;
+      feedbackDraft = null;
+      go({ name: 'home' });
+    };
+    paint();
+    return [backButton(), h('h1', {}, 'Give feedback'), h('form', { onsubmit: submit, novalidate: true },
+      h('div', { class: 'field' }, h('p', { class: 'label' }, 'What is it about?'), choices('What is it about?', data.feedbackAbout.map((a) => [a, a]), d.about, (v) => { d.about = v; })),
+      h('div', { class: 'field' }, h('label', { for: 'feedback-text' }, 'Your feedback'), text),
+      h('div', { class: 'field' }, h('p', { class: 'label' }, 'Send as'), choices('Send as', [[false, data.leader], [true, 'Anonymous']], d.anonymous, (v) => { d.anonymous = v; paint(); }), nameNote),
+      leaderField, error, button)];
   }
   // ── Memory verse ──
   const bibleLink = (v, label) => h('a', { class: 'link', href: v.link, target: '_blank', rel: 'noopener' }, label);

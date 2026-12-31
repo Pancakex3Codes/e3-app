@@ -31,6 +31,10 @@ window.E3_DEMO = function () {
   data.verse = { week: day(thisMonday), theme: 'Sample theme', ref: 'Sample 1:2', text: 'These are made-up words standing in for a verse, so you can try hiding them.', readings: 'Sample 1–5', context: 'Two short lines about who wrote it and why it matters.', question: 'What would change this week if you believed this?', pickedBy: '', link, version: 'NLT' };
   data.nextPick = day(thisMonday + 21);
   data.verseIdeas = [{ id: 'V-1', date: day(-1), ref: 'Sample 3:4', text: '', why: 'It helped me through a hard week.', name: 'Sample Amy', link }];
+  data.feedbackAbout = ['CG', 'E3 app', 'Something else'];
+  data.feedbackLeaders = ['Sample Leader', 'Other Leader'];
+  data.feedback = [{ id: 'F-1', date: day(-1), about: 'CG', text: 'Could we have more time for sharing in small groups?', name: 'Sample Ben', secret: true, sharedWith: 'Demo', canFinish: true },
+    { id: 'F-2', date: day(-2), about: 'Something else', text: 'I felt left out last week.', name: 'Anonymous', secret: false, sharedWith: 'Other Leader', canFinish: false }];
   const member = new URLSearchParams(location.search).get('as') === 'member';
   if (member) data.leader = 'Sample Amy';
   const kinds = { ...data.fields, 'Telegram': 'text', 'Preferred Contact': ['Telegram', 'WhatsApp', 'Call', 'In person'] };
@@ -39,7 +43,7 @@ window.E3_DEMO = function () {
   const reply = () => {
     const all = JSON.parse(JSON.stringify(data));
     if (!member) return { ok: true, data: all };
-    return { ok: true, data: { role: 'member', leader: all.leader, today: all.today, verse: all.verse, goalYear: all.goalYear, myGoal: all.myGoal, myDetails: { ...myDetails }, myFields: kinds, canSend: true, posts: all.posts.filter((p) => !p.leadersOnly || p.mine), birthdays: all.people.filter((p) => p.birthday).map((p) => ({ name: p.name, birthday: p.birthday })) } };
+    return { ok: true, data: { role: 'member', leader: all.leader, today: all.today, feedbackAbout: all.feedbackAbout, feedbackLeaders: all.feedbackLeaders, verse: all.verse, goalYear: all.goalYear, myGoal: all.myGoal, myDetails: { ...myDetails }, myFields: kinds, canSend: true, posts: all.posts.filter((p) => !p.leadersOnly || p.mine), birthdays: all.people.filter((p) => p.birthday).map((p) => ({ name: p.name, birthday: p.birthday })) } };
   };
   return async (action, d) => {
     await new Promise((r) => setTimeout(r, 1200));
@@ -64,6 +68,8 @@ window.E3_DEMO = function () {
     if (action === 'suggestVerse') data.verseIdeas.push({ id: 'V-' + Date.now(), date: day(0), ref: d.ref, text: d.text, why: d.why, name: data.leader, link });
     if (action === 'pickVerse' || action === 'passVerse') data.verseIdeas = data.verseIdeas.filter((s) => s.id !== d.id);
     if (action === 'pickVerse') data.nextPick = '';
+    if (action === 'addFeedback') data.feedback.unshift({ id: 'F-' + Date.now(), date: day(0), about: d.about, text: d.text, name: d.anonymous ? 'Anonymous' : data.leader, sharedWith: d.leaders.join(', '), canFinish: !d.anonymous });
+    if (action === 'finishFeedback') data.feedback = data.feedback.filter((f) => f.id !== d.id);
     return reply();
   };
 };
