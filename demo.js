@@ -60,7 +60,7 @@ window.E3_DEMO = function () {
       b.shares.forEach((s) => { s.me = s.name === meName; });
     });
     if (!member) return { ok: true, data: all };
-    return { ok: true, data: { role: 'member', leader: all.leader, today: all.today, feedbackAbout: all.feedbackAbout, feedbackLeaders: all.feedbackLeaders, verse: all.verse, goalYear: all.goalYear, myGoal: all.myGoal, myDetails: { ...myDetails }, myFields: kinds, me: 'E3-901', names: all.people.map((p) => ({ id: p.id, name: p.name })), sent: all.updates.filter((u) => u.by === 'Sample Amy (E3-901)').reverse(), canSend: true, canName: true, bills: all.bills, billMe: all.billMe, billGroup: true, billIdeaBy: all.billIdeaBy, posts: all.posts.filter((p) => !p.leadersOnly || p.mine), birthdays: all.people.filter((p) => p.birthday).map((p) => ({ name: p.name, birthday: p.birthday })) } };
+    return { ok: true, data: { role: 'member', leader: all.leader, today: all.today, feedbackAbout: all.feedbackAbout, feedbackLeaders: all.feedbackLeaders, verse: all.verse, goalYear: all.goalYear, myGoal: all.myGoal, myDetails: { ...myDetails }, myFields: kinds, me: 'E3-901', names: all.people.map((p) => ({ id: p.id, name: p.name, more: p.details.Activity === 'Inactive' })), sent: all.updates.filter((u) => u.by === 'Sample Amy (E3-901)').reverse(), canSend: true, canName: true, bills: all.bills, billMe: all.billMe, billGroup: true, billIdeaBy: all.billIdeaBy, posts: all.posts.filter((p) => !p.leadersOnly || p.mine), birthdays: all.people.filter((p) => p.birthday).map((p) => ({ name: p.name, birthday: p.birthday })) } };
   };
   return async (action, d) => {
     await new Promise((r) => setTimeout(r, 1200));

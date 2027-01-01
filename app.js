@@ -635,18 +635,21 @@
     const place = h('input', { id: 'place', type: 'text', maxlength: 60, autocomplete: 'off', placeholder: 'Such as Hai Di Lao', value: d.place, oninput: (e) => { d.place = e.target.value; } });
     const date = h('input', { id: 'bill-date', type: 'date', max: data.today, value: d.date, onchange: (e) => { d.date = e.target.value; } });
     const total = h('input', { id: 'total', type: 'text', inputmode: 'decimal', autocomplete: 'off', placeholder: '0.00', value: d.total, oninput: (e) => { d.total = e.target.value; paint(); } });
-    const payer = h('select', { id: 'payer', onchange: (e) => { d.payer = e.target.value; paint(); } }, names.map((p) => h('option', { value: p.id }, p.name + (p.id === data.billMe ? ' (you)' : ''))));
-    payer.value = d.payer;
+    const payer = h('select', { id: 'payer', onchange: (e) => { d.payer = e.target.value; paint(); } });
+    const drawPayer = () => {
+      payer.replaceChildren(...names.filter((p) => !quiet(p) || p.id === data.billMe || p.id === d.payer || d.ids.includes(p.id)).map((p) => h('option', { value: p.id }, p.name + (p.id === data.billMe ? ' (you)' : ''))));
+      payer.value = d.payer;
+    };
     const toggle = (key, text) => h('button', { class: 'chip', type: 'button', 'aria-pressed': String(d[key]), onclick: (e) => { d[key] = !d[key]; e.currentTarget.setAttribute('aria-pressed', String(d[key])); paint(); } }, text);
     // Who ate
     const picked = h('p', { class: 'muted', role: 'status' });
     const people = h('div', { class: 'chips pick', role: 'group', 'aria-label': 'Who ate?' });
     const drawPeople = () => {
       const q = d.find.trim().toLowerCase();
-      const chips = names.filter((p) => p.name.toLowerCase().includes(q)).map((p) => h('button', { class: 'chip', type: 'button', 'aria-pressed': String(d.ids.includes(p.id)), onclick: (e) => {
+      const chips = names.filter((p) => (q ? p.name.toLowerCase().includes(q) : !quiet(p) || p.id === data.billMe || d.ids.includes(p.id))).map((p) => h('button', { class: 'chip', type: 'button', 'aria-pressed': String(d.ids.includes(p.id)), onclick: (e) => {
         d.ids = d.ids.includes(p.id) ? d.ids.filter((x) => x !== p.id) : d.ids.concat(p.id);
         e.currentTarget.setAttribute('aria-pressed', String(d.ids.includes(p.id)));
-        paint();
+        drawPayer(); paint();
       } }, p.name + (p.id === data.billMe ? ' (you)' : '')));
       people.replaceChildren(...(chips.length ? chips : [h('span', { class: 'muted' }, 'Nobody by that name.')]));
     };
@@ -662,7 +665,7 @@
       if (same && !d.ids.includes(same.id)) d.ids.push(same.id);
       else if (!same && n && !d.others.some((x) => x.toLowerCase() === n.toLowerCase())) d.others.push(n);
       guest.value = '';
-      drawPeople(); drawGuests(); paint();
+      drawPeople(); drawPayer(); drawGuests(); paint();
     };
     // Receipt
     const preview = h('div', {});
@@ -712,12 +715,12 @@
       const made = data.bills.find((b) => !before.has(b.id));
       go(made ? { name: 'bill', id: made.id, from: 'home' } : { name: 'home' });
     };
-    drawPeople(); drawGuests(); paint();
+    drawPeople(); drawPayer(); drawGuests(); paint();
     return [backButton(), h('h1', {}, 'Split a bill'), h('form', { onsubmit: submit, novalidate: true },
       field('Where did you eat?', 'place', place), field('Date', 'bill-date', date), field('Final total on the receipt', 'total', total, h('p', { class: 'muted after' }, 'The full amount paid, with all charges.')),
       h('div', { class: 'field' }, h('p', { class: 'label' }, 'Charges in the total'), h('div', { class: 'chips', role: 'group', 'aria-label': 'Charges in the total' }, toggle('service', 'Service charge ' + SERVICE + '%'), toggle('gst', 'GST ' + GST + '%')), h('p', { class: 'muted' }, 'Turn off any that are not on the receipt.')),
       field('Who paid the bill?', 'payer', payer),
-      h('div', { class: 'field' }, h('p', { class: 'label' }, 'Who ate?'), h('div', { class: 'search' }, icon('search'), h('input', { type: 'search', 'aria-label': 'Search names', placeholder: 'Search names', value: d.find, oninput: (e) => { d.find = e.target.value; drawPeople(); } })), people, picked),
+      h('div', { class: 'field' }, h('p', { class: 'label' }, 'Who ate?'), h('div', { class: 'search' }, icon('search'), h('input', { type: 'search', 'aria-label': 'Search names', placeholder: 'Search names', value: d.find, oninput: (e) => { d.find = e.target.value; drawPeople(); } })), people, picked, names.some(quiet) && h('p', { class: 'muted after' }, 'Can\u2019t see someone? Search for their name.')),
       h('div', { class: 'field' }, h('label', { for: 'guest' }, 'Someone not in the list'), h('div', { class: 'item two' }, guest, h('button', { class: 'small', type: 'button', onclick: addGuest }, 'Add')), h('p', { class: 'muted after' }, 'Their name stays on this bill only.'), guests),
       h('div', { class: 'field' }, h('p', { class: 'label' }, 'How are you splitting it?'), choices('How are you splitting it?', [[true, 'Equally'], [false, 'By what each ate']], d.equal, (v) => { d.equal = v; paint(); })),
       data.billGroup && h('div', { class: 'field' }, h('label', { for: 'receipt' }, 'Receipt photo (optional)'), photo, h('p', { class: 'muted after' }, 'Cover any card number first. The photo goes to the Finances! topic and is not kept in the sheet.'), preview),
@@ -924,7 +927,27 @@
     ];
   }
 
-  const otherOption = () => data.canName && h('option', { value: OTHER }, 'Someone not in the list');
+  const quiet = (p) => (p.details ? !isCurrent(p) : !!p.more); // inactive people only show when searched for or chosen
+  /** One person to choose, with a search. pick gets their ID, or OTHER for someone not in the list. */
+  function personPicker(id, people, chosen, pick) {
+    const sorted = people.slice().sort((a, b) => a.name.localeCompare(b.name));
+    const box = h('div', { class: 'chips pick', role: 'group', 'aria-label': 'Person' });
+    const search = h('input', { id, type: 'search', autocomplete: 'off', placeholder: 'Search names', oninput: () => draw(),
+      onkeydown: (e) => { if (e.key === 'Enter') e.preventDefault(); } }); // Enter would send the form
+    const chip = (value, text) => h('button', { class: 'chip', type: 'button', 'aria-pressed': String(value === chosen), onclick: (e) => {
+      chosen = value;
+      box.querySelectorAll('.chip').forEach((b) => b.setAttribute('aria-pressed', String(b === e.currentTarget)));
+      pick(value);
+    } }, text);
+    const draw = () => {
+      const q = search.value.trim().toLowerCase();
+      const found = sorted.filter((p) => (q ? p.name.toLowerCase().includes(q) : !quiet(p) || p.id === chosen));
+      box.replaceChildren(...found.map((p) => chip(p.id, p.name)), ...(found.length ? [] : [h('span', { class: 'muted' }, 'Nobody by that name.')]), ...(data.canName ? [chip(OTHER, 'Someone not in the list')] : []));
+    };
+    draw();
+    return h('div', { class: 'field' }, h('label', { for: id }, 'Person'), h('div', { class: 'search' }, icon('search'), search), box,
+      people.some(quiet) && h('p', { class: 'muted' }, 'Can\u2019t see someone? Search for their name.'));
+  }
   function startDraft(id) {
     if (draft && draft.text && (!id || id === draft.id)) return; // keep an unfinished note
     draft = { requestId: newId(), id, other: '', type: 'Check-in', date: data.today, when: 'today', text: '', stage: '', followUp: '', follow: 'no' };
@@ -934,12 +957,9 @@
     const d = shareDraft = shareDraft || { requestId: newId(), self: true, id: '', other: '', type: 'Life event', text: '' };
     const error = h('p', { class: 'error', role: 'alert' });
     const note = h('p', { class: 'muted' });
-    const select = h('select', { id: 'about', onchange: (e) => { d.id = e.target.value; paint(); if (d.id === OTHER) otherInput.focus(); } }, h('option', { value: '' }, 'Choose a person'), otherOption(),
-      data.names.filter((p) => p.id !== data.me).sort((a, b) => a.name.localeCompare(b.name)).map((p) => h('option', { value: p.id }, p.name)));
-    select.value = d.id;
     const otherInput = h('input', { id: 'other', type: 'text', maxlength: 60, autocomplete: 'off', value: d.other, oninput: (e) => { d.other = e.target.value; } });
     const otherField = h('div', { class: 'field' }, h('label', { for: 'other' }, 'Their name'), otherInput);
-    const whoField = h('div', { class: 'field' }, h('label', { for: 'about' }, 'Person'), select);
+    const whoField = personPicker('about', data.names.filter((p) => p.id !== data.me), d.id, (id) => { d.id = id; paint(); if (id === OTHER) otherInput.focus(); });
     const text = h('textarea', { id: 'share-text', maxlength: 2000, value: d.text, oninput: (e) => { d.text = e.target.value; } });
     const paint = () => {
       whoField.hidden = d.self;
@@ -978,10 +998,7 @@
         h('input', { id: 'other', type: 'text', maxlength: 60, autocomplete: 'off', value: draft.other, oninput: (e) => { draft.other = e.target.value; } }),
         h('p', { class: 'after' }, h('button', { class: 'small', type: 'button', onclick: () => { draft.id = ''; render(); document.getElementById('who').focus(); } }, 'Choose from the list')));
     } else {
-      const select = h('select', { id: 'who', onchange: (e) => { draft.id = e.target.value; render(); if (draft.id === OTHER) document.getElementById('other').focus(); } }, h('option', { value: '' }, 'Choose a person'), otherOption(),
-        data.people.slice().sort((a, b) => a.name.localeCompare(b.name)).map((p) => h('option', { value: p.id }, p.name)));
-      select.value = '';
-      who = h('div', { class: 'field' }, h('label', { for: 'who' }, 'Person'), select);
+      who = personPicker('who', data.people, '', (id) => { draft.id = id; render(); if (id === OTHER) document.getElementById('other').focus(); });
     }
     const stage = h('select', { id: 'stage', onchange: (e) => { draft.stage = e.target.value; } }, h('option', { value: '' }, 'Choose a stage'), data.stages.map((s) => h('option', { value: s }, statusName(s))));
     stage.value = draft.stage;
