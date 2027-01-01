@@ -107,3 +107,13 @@ nav button { font-size: 12px; white-space: nowrap; }
 .verse { font-size: 18px; line-height: 1.6; margin: 8px 0; white-space: pre-line; overflow-wrap: anywhere; }
 .gap { border-radius: 4px; background: var(--line); } .gap > [aria-hidden] { visibility: hidden; }
 .card > p { margin: 6px 0 0; } .link { color: color-mix(in srgb, var(--accent) 70%, var(--text)); display: inline-block; padding: 4px 0; }
+.between { display: flex; justify-content: space-between; gap: 12px; } .between > :last-child { flex: none; }
+.sums { padding: 0; border-radius: 0; } .sums > div { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; } .sums > div + div { border-top: 0; }
+.sums dt { font-size: 15px; } .sums dd { margin: 0; font-variant-numeric: tabular-nums; } .sums > div:last-child { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 8px; font-weight: 600; } .sums > div:last-child dt { color: var(--text); }
+.card > .big { font-size: 28px; font-weight: 600; line-height: 1.2; margin: 0 0 8px; }
+.card > .label { margin: 0 0 4px; } .green { color: var(--green); }
+.due { border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line)); margin-bottom: 16px; }
+.item { display: grid; grid-template-columns: 1fr 96px auto; gap: 8px; margin-bottom: 8px; } .item.two { grid-template-columns: 1fr auto; } .item .small { min-width: 44px; } .item .small:disabled { opacity: .4; }
+.pick { max-height: 236px; overflow-y: auto; padding: 2px; } .pick + .muted { margin: 0; }
+.receipt { display: block; max-width: 160px; max-height: 220px; margin-top: 8px; border-radius: 8px; border: 1px solid var(--line); }
+.card > .primary { margin-top: 12px; }

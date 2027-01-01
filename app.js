@@ -28,9 +28,14 @@
     userplus: 'M9 5a3.500 3.500 0 1 0 0 7 3.500 3.500 0 0 0 0-7zM3 20c0-3.500 2.500-5 6-5s6 1.500 6 5M19 8v6M16 11h6',
     edit: 'M5 19l1-4L16.500 4.500l3 3L9 18zM14.500 6.500l3 3', cake: 'M4 20v-8h16v8zM4 16c2 1.500 3.500 1.500 5 0s3.500-1.500 5 0 4 1.500 6 0M12 12V8M12 5v.01',
     calendar: 'M5 6h14v14H5zM5 10h14M9 3v4M15 3v4', alert: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 8v5M12 16v.01',
+    receipt: 'M6 3v18l2-1.500 2 1.500 2-1.500 2 1.500 2-1.500 2 1.500V3zM9 8h6M9 12h6',
     heart: 'M12 20l-7-7a4.500 4.500 0 0 1 7-5.500A4.500 4.500 0 0 1 19 13z', message: 'M4 5h16v11H11l-4 4v-4H4z',
     trend: 'M4 17l6-6 4 4 6-7M15 8h5v5', star: 'M12 4l2.400 5 5.600.8-4 3.900 1 5.500-5-2.700-5 2.700 1-5.500-4-3.900 5.600-.8z', flag: 'M6 21V4h12l-3 4 3 4H6',
   };
+
+  const BY_MEMBER = / \(E3-\d+\)$/; // members' updates are signed with their ID, leaders' are not
+
+  const OTHER = 'other'; // chosen for someone who is not in the list
 
   let data = null;
   let view = { name: 'home' };
@@ -40,6 +45,8 @@
   let verseDraft = null;
   let feedbackDraft = null;
   let shareDraft = null;
+  let billDraft = null;
+  let orderDraft = null;
   let hideLevel = 0;
   let homeShow = 'all';
   let postShow = 'Prayer request';
@@ -194,17 +201,18 @@
   }
   function back() {
     if (busy) return;
-    go(view.name === 'edit' ? { name: 'profile', id: view.id, from: view.from } : { name: view.from || 'home' });
+    go(view.name === 'edit' ? { name: 'profile', id: view.id, from: view.from } : view.name === 'order' ? { name: 'bill', id: view.id, from: view.from } : { name: view.from || 'home' });
   }
+  const INNER = ['goal', 'suggest', 'mine', 'feedback', 'bills', 'bill', 'newBill', 'order']; // screens opened from Home
   function render() {
-    const screens = { home, people, profile, add, edit, posts, post, newPost, goal, suggest, mine, feedback, share };
+    const screens = { home, people, profile, add, edit, posts, post, newPost, goal, suggest, mine, feedback, share, bills, bill, newBill, order };
     main.replaceChildren(...screens[view.name]().filter(Boolean));
     nav.hidden = false;
     const tabs = [['home', 'Home', 'home'], data.posts && ['posts', 'Prayer & Q&A', 'heart'], isLeader() ? ['add', 'Add update', 'plus'] : data.names && ['share', 'Add update', 'plus'], isLeader() && ['people', 'People', 'users']].filter(Boolean);
-    const at = view.name === 'post' || view.name === 'newPost' ? 'posts' : ['goal', 'suggest', 'mine', 'feedback'].includes(view.name) ? 'home' : view.name;
+    const at = view.name === 'post' || view.name === 'newPost' ? 'posts' : INNER.includes(view.name) ? 'home' : view.name;
     nav.replaceChildren(...tabs.map(([name, label, pic]) =>
       h('button', { type: 'button', 'aria-current': at === name ? 'page' : null, onclick: () => { if (name === 'add') startDraft(''); go({ name }); } }, icon(pic), label)));
-    if (tg && tg.BackButton && initData) tg.BackButton[['profile', 'edit', 'post', 'newPost', 'goal', 'suggest', 'mine', 'feedback'].includes(view.name) ? 'show' : 'hide']();
+    if (tg && tg.BackButton && initData) tg.BackButton[['profile', 'edit', 'post', 'newPost'].concat(INNER).includes(view.name) ? 'show' : 'hide']();
   }
   const backButton = () => !initData && h('p', {}, h('button', { class: 'small', type: 'button', onclick: back }, 'Back'));
   const avatar = (p) => {
@@ -219,6 +227,8 @@
     return h('button', { class: 'row' + (isCurrent(p) ? '' : ' faded'), type: 'button', onclick: () => openProfile(p) },
       avatar(p), h('span', { class: 'grow' }, p.name, detail && h('span', { class: 'sub ' + (tone || '') }, detail)), extra);
   }
+  /** Someone who is not in the list, so there is no profile to open. */
+  const otherRow = (name, detail, tone) => h('div', { class: 'row' }, avatar({ name }), h('span', { class: 'grow' }, name, h('span', { class: 'sub' }, 'Not in the list'), h('span', { class: 'sub ' + (tone || '') }, detail)));
   const checkInRow = (p, detail, tone) => h('div', { class: 'split' }, personRow(p, detail, tone),
     h('button', { class: 'small', type: 'button', 'aria-label': 'Log an update for ' + p.name, onclick: () => logFor(p) }, 'Log'));
   const list = (rows, empty) => (rows.length ? h('div', { class: 'list' }, rows) : h('div', { class: 'empty' }, empty));
@@ -233,18 +243,21 @@
 
   function home() {
     const leads = isLeader();
-    const filters = [['all', 'All'], leads && ['checkins', 'Check-ins'], leads && ['followups', 'Follow-ups'], data.feedback && data.feedback.length && ['feedback', 'Feedback'], data.posts && ['prayer', 'Prayer'], data.posts && ['questions', 'Questions'], ['birthdays', 'Birthdays']].filter(Boolean);
+    const filters = [['all', 'All'], leads && ['checkins', 'Check-ins'], leads && ['followups', 'Follow-ups'], data.feedback && data.feedback.length && ['feedback', 'Feedback'], data.posts && ['prayer', 'Prayer'], data.posts && ['questions', 'Questions'], data.bills && ['bills', 'Bills'], ['birthdays', 'Birthdays']].filter(Boolean);
     const show = (name) => homeShow === 'all' || homeShow === name;
     return [
       h('h1', { class: 'tight' }, 'Hi ' + data.leader),
       h('p', { class: 'muted' }, WEEKDAYS[weekday(data.today)] + ', ' + niceDate(data.today)),
+      ...billsDue(),
       choices('Show on Home', filters, homeShow, (v) => { homeShow = v; render(); main.querySelector('[aria-pressed=true]').focus({ preventScroll: true }); }),
     ].concat(leads ? pastoral(show) : [],
       homeShow === 'all' ? verseCard() : [],
       homeShow === 'all' ? goalCard() : [],
       homeShow === 'all' ? mineCard() : [],
+      homeShow === 'all' ? sentUpdates() : [],
       data.posts && show('prayer') ? postSection('Prayer request', 'Prayer requests', 'No prayer requests right now.') : [],
       data.posts && show('questions') ? postSection('Question', 'Questions', 'No open questions.') : [],
+      show('bills') ? billsCard() : [],
       show('birthdays') ? birthdays() : [],
       show('feedback') ? feedbackInbox() : [],
       homeShow === 'all' ? feedbackCard() : []);
@@ -372,6 +385,17 @@
       h('div', { class: 'grow' }, h('div', { class: 'note' }, data.myGoal || 'What are you hoping for in ' + data.goalYear + '?'), h('span', { class: 'sub' }, 'Only you and the leaders can see this')),
       h('button', { class: 'small', type: 'button', 'aria-label': (data.myGoal ? 'Edit' : 'Add') + ' my goal', onclick: () => go({ name: 'goal', text: data.myGoal }) }, data.myGoal ? 'Edit' : 'Add')))];
   }
+  /** What a member has sent the leaders, newest first. */
+  function sentUpdates() {
+    if (!data.sent || !data.sent.length) return [];
+    const shown = view.allSent ? data.sent : data.sent.slice(0, 3);
+    const about = (u) => (u.id === data.me ? 'Myself' : u.name || (data.names.find((p) => p.id === u.id) || { name: 'Someone no longer listed' }).name);
+    return [h('h2', {}, 'Updates you\u2019ve sent'),
+      list(shown.map((u) => h('div', { class: 'row start' }, icon(TYPE_ICON[u.type] || 'message'), h('div', { class: 'grow' }, h('div', {}, about(u)),
+        h('div', { class: 'note' }, u.text), h('span', { class: 'sub' }, (u.type === 'Prayer request' ? 'Prayer' : 'News') + ' · ' + niceDate(u.date)))))),
+      h('p', { class: 'muted after' }, 'Only you and the leaders can see these.'),
+      data.sent.length > shown.length && h('p', {}, h('button', { class: 'small', type: 'button', onclick: () => { view.allSent = true; render(); } }, 'Show all ' + data.sent.length))];
+  }
   function mineCard() {
     if (!data.myDetails) return [];
     const filled = Object.values(data.myDetails).filter(Boolean).length;
@@ -418,7 +442,7 @@
     const never = byDue('No check-in yet');
     const due = overdue.concat(week);
     const shown = view.all ? due : due.slice(0, 6);
-    const follow = data.updates.filter((u) => u.followUp && u.followUpStatus !== 'Done' && person(u.id)).sort((a, b) => a.followUp.localeCompare(b.followUp));
+    const follow = data.updates.filter((u) => u.followUp && u.followUpStatus !== 'Done' && (person(u.id) || u.name)).sort((a, b) => a.followUp.localeCompare(b.followUp));
     const dueText = (p) => {
       const n = p.due ? -daysFrom(p.due) : 0;
       return [n > 0 ? n + (n === 1 ? ' day' : ' days') + ' overdue' : p.due ? 'Due ' + soon(p.due) : p.state, off(p)].filter(Boolean).join(' · ');
@@ -435,12 +459,269 @@
         never.map((p) => checkInRow(p, [statusName(p.details.Status), off(p)].filter(Boolean).join(' · ')))),
     ], !show('followups') || (homeShow === 'all' && !follow.length) ? [] : [
       h('h2', {}, 'Follow-ups'),
-      list(follow.map((u) => h('div', { class: 'split' },
-        personRow(person(u.id), relative(u.followUp) + (daysFrom(u.followUp) < 0 ? ' (late)' : '') + (u.by.endsWith(' (member)') ? ' · from ' + u.by.slice(0, -9) : '') + ' · ' + u.text, daysFrom(u.followUp) < 0 ? 'red' : ''),
-        h('button', { class: 'small', type: 'button', 'aria-label': 'Mark follow-up with ' + person(u.id).name + ' as done', onclick: (e) => finish(u, e.currentTarget) }, 'Done'))), 'No open follow-ups.'),
+      list(follow.map((u) => {
+        const p = person(u.id);
+        const late = daysFrom(u.followUp) < 0;
+        const detail = relative(u.followUp) + (late ? ' (late)' : '') + (BY_MEMBER.test(u.by) ? ' · from ' + u.by.replace(BY_MEMBER, '') : '') + ' · ' + u.text;
+        return h('div', { class: 'split' }, p ? personRow(p, detail, late ? 'red' : '') : otherRow(u.name, detail, late ? 'red' : ''),
+          h('button', { class: 'small', type: 'button', 'aria-label': 'Mark follow-up with ' + (p ? p.name : u.name) + ' as done', onclick: (e) => finish(u, e.currentTarget) }, 'Done'));
+      }), 'No open follow-ups.'),
     ]);
   }
 
+  // ── Bills ──
+  const SERVICE = 10;
+  const GST = 9;
+  const money = (cents) => '$' + (cents / 100).toFixed(2);
+  /** Typed dollars as cents, or 0 if it is not an amount. */
+  const cents = (s) => (/^\d{1,5}(\.\d{1,2})?$/.test(s.trim()) ? Math.round(Number(s) * 100) : 0);
+  /** Service charge first, then GST on both. The script works it out the same way. */
+  function charged(food, service, gst) {
+    const s = Math.round(food * service / 100);
+    const g = Math.round((food + s) * gst / 100);
+    return { food, service: s, gst: g, total: food + s + g };
+  }
+  /** Splits a final amount back into food, service charge and GST. */
+  function unpack(total, service, gst) {
+    const food = Math.round(total / (1 + service / 100) / (1 + gst / 100));
+    const s = Math.round(food * service / 100);
+    return { food, service: s, gst: total - food - s, total };
+  }
+  const sums = (x, service, gst, last) => h('dl', { class: 'sums' }, [['Food and drinks', x.food], service && ['Service charge, ' + service + '%', x.service], gst && ['GST, ' + gst + '%', x.gst], [last, x.total]]
+    .filter(Boolean).map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, money(v)))));
+  const myShare = (b) => b.shares.find((s) => s.me);
+  const waiting = (b) => b.shares.filter((s) => s.status === 'To pay' || s.status === 'Needs order');
+  const iOwe = (b) => { const s = myShare(b); return s && waiting(b).includes(s) ? s : null; };
+  /** What nobody has claimed yet. A cent or so each is only rounding, which the payer covers. */
+  function unclaimed(b) {
+    const left = b.total - b.shares.reduce((n, s) => n + s.amount, 0);
+    return Math.abs(left) <= b.shares.length ? 0 : left;
+  }
+  const openBill = (b) => go({ name: 'bill', id: b.id, from: view.name === 'bills' ? 'bills' : 'home' });
+  const openOrder = (b, s) => { orderDraft = null; go({ name: 'order', id: b.id, share: s.id, from: view.name === 'bill' ? view.from : 'home' }); };
+  async function pay(s, on, button, next) {
+    const problem = await save('payBill', { id: s.id, on }, button, 'Saving…', on ? 'Marked as paid' : 'Payment undone');
+    if (problem) toast(problem); else go(next);
+  }
+  /** Unpaid bills, always first on Home whatever is being shown. */
+  function billsDue() {
+    const due = (data.bills || []).filter(iOwe);
+    if (!due.length) return [];
+    return [h('h2', {}, 'For you to pay'), h('div', { class: 'list due' }, due.map((b) => {
+      const s = iOwe(b);
+      const ready = s.status === 'To pay';
+      return h('div', { class: 'split' }, h('button', { class: 'row', type: 'button', onclick: () => openBill(b) }, icon('receipt'), h('span', { class: 'grow' }, b.place,
+        h('span', { class: 'sub' }, (ready ? money(s.amount) + ' to ' : 'Paid by ') + b.payer + ' · ' + nearby(b.date)))),
+        h('button', { class: 'small', type: 'button', 'aria-label': (ready ? 'I\u2019ve paid for ' : 'Add my order for ') + b.place, onclick: (e) => (ready ? pay(s, true, e.currentTarget, { name: 'home' }) : openOrder(b, s)) }, ready ? 'I\u2019ve paid' : 'Add order'));
+    }))];
+  }
+  function billRow(b) {
+    const s = myShare(b);
+    const n = waiting(b).length;
+    const detail = b.settled ? 'All paid' : iOwe(b) ? (s.status === 'To pay' ? 'You owe ' + money(s.amount) : 'Add your order') : b.manage ? 'Waiting for ' + plural(n, 'person', 'people') : 'You\u2019ve paid';
+    return h('button', { class: 'row', type: 'button', onclick: () => openBill(b) }, icon('receipt'), h('span', { class: 'grow' }, b.place, h('span', { class: 'sub' }, niceDate(b.date) + ' · ' + detail)), h('span', { class: 'when' }, money(b.total)));
+  }
+  const splitButton = () => h('button', { class: 'small', type: 'button', onclick: () => {
+    billDraft = billDraft || { requestId: newId(), place: '', date: data.today, total: '', service: true, gst: true, equal: true, payer: data.billMe, ids: [data.billMe], others: [], find: '', receipt: '' };
+    go({ name: 'newBill', from: view.name === 'bills' ? 'bills' : 'home' });
+  } }, 'Split a bill');
+  function billsCard() {
+    if (!data.bills) return [];
+    if (!data.billMe) return [h('h2', {}, 'Bills'), h('div', { class: 'empty' }, isLeader() ? 'To split bills, choose your own name under Member in the Bot Access tab.' : 'To split bills, ask a leader to link your name first.')];
+    const open = data.bills.filter((b) => !b.settled && !iOwe(b));
+    return [h('h2', {}, 'Bills'), h('div', { class: 'list' }, h('div', { class: 'row' }, icon('receipt'), h('div', { class: 'grow' }, 'Ate together?', h('span', { class: 'sub' }, 'Work out who pays what')), splitButton()), open.map(billRow)),
+      data.bills.length > 0 && h('p', { class: 'after' }, h('button', { class: 'small', type: 'button', onclick: () => go({ name: 'bills', from: 'home' }) }, 'See all bills'))];
+  }
+  function bills() {
+    const open = data.bills.filter((b) => !b.settled);
+    const done = data.bills.filter((b) => b.settled);
+    return [backButton(), h('div', { class: 'person' }, h('h1', { class: 'grow' }, 'Bills'), splitButton()),
+      list(open.map(billRow), 'No open bills.'), done.length > 0 && h('h2', {}, 'All paid'), done.length > 0 && list(done.map(billRow))];
+  }
+  function bill() {
+    const b = data.bills.find((x) => x.id === view.id);
+    if (!b) return [backButton(), h('div', { class: 'empty' }, 'This bill is no longer available.')];
+    const here = { ...view };
+    const mine = iOwe(b);
+    const left = b.equal ? 0 : unclaimed(b);
+    const row = (s) => {
+      const payer = s.status === 'Paid the bill';
+      const detail = [payer ? 'Paid the bill' : s.status === 'Needs order' ? 'No order yet' : s.status, !payer && !s.inApp && b.manage && 'not in the app'].filter(Boolean).join(' · ');
+      const canOrder = !b.equal && s.status !== 'Paid' && (b.manage || s.me) && !(s.me && s.status === 'Needs order');
+      const canPay = s.status === 'To pay' && b.manage && !s.me; // your own button is at the top
+      const canUndo = s.status === 'Paid' && (b.manage || s.me);
+      return h('div', { class: 'row start' }, avatar(s), h('div', { class: 'grow' }, h('div', { class: 'between' }, h('b', {}, s.name + (s.me ? ' (you)' : '')), h('span', {}, s.amount ? money(s.amount) : '')),
+        h('span', { class: 'sub' + (s.status === 'Paid' ? ' green' : '') }, detail),
+        s.items.length > 0 && h('div', { class: 'muted note' }, s.items.map((i) => i.name + ' ' + money(i.cents)).join('\n')),
+        (canOrder || canPay || canUndo) && h('div', { class: 'acts' },
+          canOrder && h('button', { class: 'small', type: 'button', 'aria-label': (s.items.length ? 'Edit' : 'Add') + ' order for ' + s.name, onclick: () => openOrder(b, s) }, s.items.length ? 'Edit order' : 'Add order'),
+          canPay && h('button', { class: 'small', type: 'button', 'aria-label': 'Mark ' + s.name + ' as paid', onclick: (e) => pay(s, true, e.currentTarget, here) }, 'Mark as paid'),
+          canUndo && h('button', { class: 'small', type: 'button', 'aria-label': 'Undo payment by ' + s.name, onclick: (e) => pay(s, false, e.currentTarget, here) }, 'Undo payment'))));
+    };
+    let sure = false;
+    const cancel = h('button', { class: 'small', type: 'button', onclick: async () => {
+      if (!sure) { sure = true; cancel.textContent = 'Tap again to cancel this bill for everyone'; cancel.classList.add('red'); return; }
+      const problem = await save('cancelBill', { id: b.id }, cancel, 'Cancelling the bill…', 'Bill cancelled');
+      if (problem) toast(problem); else go({ name: here.from });
+    } }, 'Cancel bill');
+    const amount = mine && mine.status === 'To pay' ? mine.amount : 0;
+    return [backButton(), h('h1', { class: 'tight' }, b.place), h('p', { class: 'muted' }, niceDate(b.date) + ' · Paid by ' + b.payer + ' · ' + (b.equal ? 'Split equally' : 'Pay for your own')),
+      mine && h('div', { class: 'card' }, h('p', { class: 'label' }, amount ? 'You owe ' + b.payer : 'Add what you ordered'), amount > 0 && h('p', { class: 'big' }, money(amount)),
+        amount > 0 && (b.service || b.gst) ? sums(b.equal ? unpack(amount, b.service, b.gst) : charged(mine.items.reduce((n, i) => n + i.cents, 0), b.service, b.gst), b.service, b.gst, 'Your total') : null,
+        h('p', { class: 'muted' }, amount ? 'Send it to ' + b.payer + ' yourself, such as by PayNow, then tap I\u2019ve paid. The app does not move any money.' : 'The app adds the charges and shows your total.'),
+        h('button', { class: 'primary', type: 'button', onclick: (e) => (amount ? pay(mine, true, e.currentTarget, here) : openOrder(b, mine)) }, amount ? 'I\u2019ve paid' : 'Add my order')),
+      h('h2', {}, 'Whole bill'), h('div', { class: 'card' }, b.service || b.gst ? sums(unpack(b.total, b.service, b.gst), b.service, b.gst, 'Total') : h('div', { class: 'between' }, 'Total', h('b', {}, money(b.total))),
+        left > 0 && h('p', { class: 'amber' }, money(left) + ' has not been claimed yet.'), left < 0 && h('p', { class: 'red' }, 'The orders add up to ' + money(-left) + ' more than the bill. Please check them.'),
+        h('p', { class: 'muted' }, (b.receipt ? 'The receipt is in the Finances! topic. ' : '') + (b.equal ? b.payer + ' covers any leftover cents.' : ''))),
+      h('h2', {}, 'Who ate'), h('div', { class: 'list' }, b.shares.map(row)),
+      b.manage && h('p', { class: 'after' }, cancel)];
+  }
+  function order() {
+    const b = data.bills.find((x) => x.id === view.id);
+    const s = b && b.shares.find((x) => x.id === view.share);
+    if (!s) return [backButton(), h('div', { class: 'empty' }, 'This bill is no longer available.')];
+    const d = orderDraft = orderDraft || { rows: s.items.length ? s.items.map((i) => ({ name: i.name, price: (i.cents / 100).toFixed(2) })) : [{ name: '', price: '' }] };
+    const error = h('p', { class: 'error', role: 'alert' });
+    const result = h('div', { class: 'card' });
+    const rows = h('div', {});
+    const used = () => d.rows.filter((r) => r.name.trim() || r.price.trim());
+    const paint = () => result.replaceChildren(sums(charged(used().reduce((n, r) => n + cents(r.price), 0), b.service, b.gst), b.service, b.gst, 'To pay'));
+    const draw = () => {
+      rows.replaceChildren(...d.rows.map((r, i) => h('div', { class: 'item' },
+        h('input', { type: 'text', maxlength: 60, autocomplete: 'off', placeholder: 'Item', 'aria-label': 'Item ' + (i + 1), value: r.name, oninput: (e) => { r.name = e.target.value; } }),
+        h('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', placeholder: '0.00', 'aria-label': 'Price of item ' + (i + 1), value: r.price, oninput: (e) => { r.price = e.target.value; paint(); } }),
+        h('button', { class: 'small', type: 'button', 'aria-label': 'Remove item ' + (i + 1), disabled: d.rows.length === 1, onclick: () => { d.rows.splice(i, 1); draw(); } }, '✕'))));
+      paint();
+    };
+    const button = h('button', { class: 'primary', type: 'submit' }, 'Save order');
+    const submit = async (e) => {
+      e.preventDefault();
+      const items = used().map((r) => ({ name: r.name, cents: cents(r.price) }));
+      error.textContent = !items.length ? 'Add at least one item.' : items.some((i) => !i.cents) ? 'Check the prices. Use numbers, such as 12.50.' : '';
+      if (!error.textContent) error.textContent = await save('saveOrder', { id: s.id, items }, button, 'Saving the order…', 'Order saved');
+      if (error.textContent) return;
+      orderDraft = null;
+      go({ name: 'bill', id: b.id, from: view.from });
+    };
+    draw();
+    return [backButton(), h('h1', { class: 'tight' }, s.me ? 'Your order' : 'Order for ' + s.name), h('p', { class: 'muted' }, b.place + '. Use the menu prices' + (b.service || b.gst ? ', before service charge and GST' : '') + '. For a shared dish, enter only this person\u2019s part.'),
+      h('form', { onsubmit: submit, novalidate: true }, rows,
+        h('p', {}, h('button', { class: 'small', type: 'button', onclick: () => { if (d.rows.length >= 20) return; d.rows.push({ name: '', price: '' }); draw(); rows.lastChild.firstChild.focus(); } }, 'Add another item')),
+        result, error, button)];
+  }
+  /** Shrinks a photo so it sends quickly, and turns it into a JPEG. */
+  async function shrink(file) {
+    const photo = await createImageBitmap(file);
+    const scale = Math.min(1, 1600 / Math.max(photo.width, photo.height));
+    const canvas = h('canvas', { class: 'receipt', role: 'img', 'aria-label': 'Receipt photo' });
+    canvas.width = Math.round(photo.width * scale);
+    canvas.height = Math.round(photo.height * scale);
+    const pen = canvas.getContext('2d');
+    pen.fillStyle = '#fff'; // see-through parts would turn black
+    pen.fillRect(0, 0, canvas.width, canvas.height);
+    pen.drawImage(photo, 0, 0, canvas.width, canvas.height);
+    const code = canvas.toDataURL('image/jpeg', 0.8).split(',')[1];
+    if (!code || code.length > 2900000) throw new Error('too big');
+    return { canvas, code };
+  }
+  function newBill() {
+    const d = billDraft;
+    const names = (data.names || data.people).slice().sort((a, b) => a.name.localeCompare(b.name));
+    const nameOf = (id) => (names.find((p) => p.id === id) || { name: 'You' }).name;
+    d.ids = d.ids.filter((id) => names.some((p) => p.id === id));
+    const error = h('p', { class: 'error', role: 'alert' });
+    const field = (label, id, input, note) => h('div', { class: 'field' }, h('label', { for: id }, label), input, note);
+    const place = h('input', { id: 'place', type: 'text', maxlength: 60, autocomplete: 'off', placeholder: 'Such as Hai Di Lao', value: d.place, oninput: (e) => { d.place = e.target.value; } });
+    const date = h('input', { id: 'bill-date', type: 'date', max: data.today, value: d.date, onchange: (e) => { d.date = e.target.value; } });
+    const total = h('input', { id: 'total', type: 'text', inputmode: 'decimal', autocomplete: 'off', placeholder: '0.00', value: d.total, oninput: (e) => { d.total = e.target.value; paint(); } });
+    const payer = h('select', { id: 'payer', onchange: (e) => { d.payer = e.target.value; paint(); } }, names.map((p) => h('option', { value: p.id }, p.name + (p.id === data.billMe ? ' (you)' : ''))));
+    payer.value = d.payer;
+    const toggle = (key, text) => h('button', { class: 'chip', type: 'button', 'aria-pressed': String(d[key]), onclick: (e) => { d[key] = !d[key]; e.currentTarget.setAttribute('aria-pressed', String(d[key])); paint(); } }, text);
+    // Who ate
+    const picked = h('p', { class: 'muted', role: 'status' });
+    const people = h('div', { class: 'chips pick', role: 'group', 'aria-label': 'Who ate?' });
+    const drawPeople = () => {
+      const q = d.find.trim().toLowerCase();
+      const chips = names.filter((p) => p.name.toLowerCase().includes(q)).map((p) => h('button', { class: 'chip', type: 'button', 'aria-pressed': String(d.ids.includes(p.id)), onclick: (e) => {
+        d.ids = d.ids.includes(p.id) ? d.ids.filter((x) => x !== p.id) : d.ids.concat(p.id);
+        e.currentTarget.setAttribute('aria-pressed', String(d.ids.includes(p.id)));
+        paint();
+      } }, p.name + (p.id === data.billMe ? ' (you)' : '')));
+      people.replaceChildren(...(chips.length ? chips : [h('span', { class: 'muted' }, 'Nobody by that name.')]));
+    };
+    const guests = h('div', { class: 'chips' });
+    const drawGuests = () => {
+      guests.hidden = !d.others.length;
+      guests.replaceChildren(...d.others.map((n) => h('button', { class: 'chip', type: 'button', 'aria-pressed': 'true', 'aria-label': 'Remove ' + n, onclick: () => { d.others = d.others.filter((x) => x !== n); drawGuests(); paint(); guest.focus(); } }, n + ' ✕')));
+    };
+    const guest = h('input', { id: 'guest', type: 'text', maxlength: 60, autocomplete: 'off', onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); addGuest(); } } });
+    const addGuest = () => {
+      const n = guest.value.trim().replace(/\s+/g, ' ');
+      const same = names.find((p) => p.name.toLowerCase() === n.toLowerCase());
+      if (same && !d.ids.includes(same.id)) d.ids.push(same.id);
+      else if (!same && n && !d.others.some((x) => x.toLowerCase() === n.toLowerCase())) d.others.push(n);
+      guest.value = '';
+      drawPeople(); drawGuests(); paint();
+    };
+    // Receipt
+    const preview = h('div', {});
+    const photo = h('input', { id: 'receipt', type: 'file', accept: 'image/*', onchange: async () => {
+      const file = photo.files[0];
+      d.receipt = '';
+      preview.replaceChildren();
+      if (!file) return;
+      preview.replaceChildren(h('p', { class: 'muted' }, 'Getting the photo ready…'));
+      button.disabled = true;
+      try {
+        const small = await shrink(file);
+        d.receipt = small.code;
+        preview.replaceChildren(small.canvas);
+      } catch (e) {
+        photo.value = '';
+        preview.replaceChildren(h('p', { class: 'red' }, 'That photo could not be used. Try a screenshot of it.'));
+      }
+      button.disabled = false;
+    } });
+    if (d.receipt) preview.append(h('p', { class: 'muted' }, 'Your photo is still attached. Choose another to replace it.'));
+    const result = h('div', { class: 'card', role: 'status' });
+    const paint = () => {
+      const count = d.ids.length + d.others.length;
+      const t = cents(d.total);
+      picked.textContent = count ? plural(count, 'person', 'people') + ': ' + d.ids.map(nameOf).concat(d.others).join(', ') : 'Nobody chosen yet.';
+      result.hidden = !t || !count;
+      const service = d.service ? SERVICE : 0;
+      const gst = d.gst ? GST : 0;
+      const each = Math.floor(t / (count || 1));
+      result.replaceChildren(...(d.equal ? [h('p', { class: 'label' }, 'Each person pays'), h('p', { class: 'big' }, money(each)), service || gst ? sums(unpack(each, service, gst), service, gst, 'Each') : '',
+        t - each * count ? h('p', { class: 'muted' }, nameOf(d.payer) + ' covers the leftover ' + plural(t - each * count, 'cent', 'cents') + '.') : '']
+        : [h('p', { class: 'label' }, 'Everyone adds their own order'), service || gst ? sums(unpack(t, service, gst), service, gst, 'Total') : '', h('p', { class: 'muted' }, 'The app adds the charges to each order. You can add orders for people who are not in the app.')]).filter(Boolean));
+    };
+    const button = h('button', { class: 'primary', type: 'submit' }, data.billGroup ? 'Save and send to Finances!' : 'Save bill');
+    const submit = async (e) => {
+      e.preventDefault();
+      if (guest.value.trim()) addGuest();
+      error.textContent = !d.place.trim() ? 'Type where you ate.' : !d.date || d.date > data.today ? 'Choose a date that is not in the future.' : !cents(d.total) ? 'Type the total, such as 71.95.' :
+        cents(d.total) > 1000000 ? 'The total can be up to $10,000.' : !d.ids.some((id) => id !== d.payer) && !d.others.length ? 'Choose someone besides the person who paid.' : d.ids.length + d.others.length > 30 ? 'Choose up to 30 people.' : '';
+      if (error.textContent) return;
+      const before = new Set(data.bills.map((b) => b.id));
+      error.textContent = await save('addBill', { requestId: d.requestId, place: d.place, date: d.date, total: cents(d.total), service: d.service, gst: d.gst, equal: d.equal, payer: d.payer,
+        people: d.ids.map((id) => ({ id })).concat(d.others.map((other) => ({ other }))), receipt: data.billGroup ? d.receipt : '' }, button, data.billGroup ? 'Saving and sending the bill…' : 'Saving the bill…', 'Bill saved');
+      if (error.textContent) return;
+      billDraft = null;
+      const made = data.bills.find((b) => !before.has(b.id));
+      go(made ? { name: 'bill', id: made.id, from: 'home' } : { name: 'home' });
+    };
+    drawPeople(); drawGuests(); paint();
+    return [backButton(), h('h1', {}, 'Split a bill'), h('form', { onsubmit: submit, novalidate: true },
+      field('Where did you eat?', 'place', place), field('Date', 'bill-date', date), field('Final total on the receipt', 'total', total, h('p', { class: 'muted after' }, 'The full amount paid, with all charges.')),
+      h('div', { class: 'field' }, h('p', { class: 'label' }, 'Charges in the total'), h('div', { class: 'chips', role: 'group', 'aria-label': 'Charges in the total' }, toggle('service', 'Service charge ' + SERVICE + '%'), toggle('gst', 'GST ' + GST + '%')), h('p', { class: 'muted' }, 'Turn off any that are not on the receipt.')),
+      field('Who paid the bill?', 'payer', payer),
+      h('div', { class: 'field' }, h('p', { class: 'label' }, 'Who ate?'), h('div', { class: 'search' }, icon('search'), h('input', { type: 'search', 'aria-label': 'Search names', placeholder: 'Search names', value: d.find, oninput: (e) => { d.find = e.target.value; drawPeople(); } })), people, picked),
+      h('div', { class: 'field' }, h('label', { for: 'guest' }, 'Someone not in the list'), h('div', { class: 'item two' }, guest, h('button', { class: 'small', type: 'button', onclick: addGuest }, 'Add')), h('p', { class: 'muted after' }, 'Their name stays on this bill only.'), guests),
+      h('div', { class: 'field' }, h('p', { class: 'label' }, 'How are you splitting it?'), choices('How are you splitting it?', [[true, 'Equally'], [false, 'By what each ate']], d.equal, (v) => { d.equal = v; paint(); })),
+      data.billGroup && h('div', { class: 'field' }, h('label', { for: 'receipt' }, 'Receipt photo (optional)'), photo, h('p', { class: 'muted after' }, 'Cover any card number first. The photo goes to the Finances! topic and is not kept in the sheet.'), preview),
+      result, data.billGroup && h('p', { class: 'muted' }, 'Everyone in the Finances! topic will see the names and amounts.'), error, button)];
+  }
   // ── Prayer requests and questions ──
   const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many);
   function prayButton(p) {
@@ -571,6 +852,7 @@
   }
 
   function people() {
+    const others = data.updates.filter((u) => u.name).sort((x, y) => y.date.localeCompare(x.date) || y.row - x.row);
     const results = h('div', {});
     const draw = () => {
       const q = filter.text.trim().toLowerCase();
@@ -597,6 +879,9 @@
         draw();
       } }, 'Check-in due')),
       results,
+      others.length > 0 && h('details', { class: 'fold' }, h('summary', {}, icon('userplus'), h('span', { class: 'grow' }, 'Updates about people not in the list (' + others.length + ')')),
+        others.map((u) => h('div', { class: 'row start' }, icon(TYPE_ICON[u.type] || 'message'), h('div', { class: 'grow' }, h('div', {}, u.name), h('div', { class: 'note' }, u.text),
+          h('span', { class: 'sub' }, [typeName(u.type), niceDate(u.date), u.by.replace(BY_MEMBER, '')].filter(Boolean).join(' · ')))))),
     ];
   }
 
@@ -632,36 +917,40 @@
       facts.length > 0 && h('details', { class: 'fold' }, h('summary', {}, h('span', { class: 'grow' }, 'All details')), h('dl', {}, facts.map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, v))))),
       h('h2', {}, 'Timeline'),
       list(history.map((u) => h('div', { class: 'row start' }, icon(TYPE_ICON[u.type] || 'message'), h('div', { class: 'grow' }, h('div', { class: 'note' }, u.text),
-        h('span', { class: 'sub' }, [typeName(u.type), niceDate(u.date), u.by].filter(Boolean).join(' · ')),
+        h('span', { class: 'sub' }, [typeName(u.type), niceDate(u.date), u.by.replace(BY_MEMBER, '')].filter(Boolean).join(' · ')),
         u.followUp && h('span', { class: 'sub' }, 'Follow-up ' + niceDate(u.followUp) + (u.followUpStatus === 'Done' ? ', done' : ''))))), 'No updates yet.'),
       h('div', { class: 'stick' }, h('button', { class: 'primary', type: 'button', onclick: () => logFor(p) }, 'Add update')),
     ];
   }
 
+  const otherOption = () => data.canName && h('option', { value: OTHER }, 'Someone not in the list');
   function startDraft(id) {
     if (draft && draft.text && (!id || id === draft.id)) return; // keep an unfinished note
-    draft = { requestId: newId(), id, type: 'Check-in', date: data.today, when: 'today', text: '', stage: '', followUp: '', follow: 'no' };
+    draft = { requestId: newId(), id, other: '', type: 'Check-in', date: data.today, when: 'today', text: '', stage: '', followUp: '', follow: 'no' };
   }
   /** A member's update about themselves or someone else. Only leaders can read it. */
   function share() {
-    const d = shareDraft = shareDraft || { requestId: newId(), self: true, id: '', type: 'Life event', text: '' };
+    const d = shareDraft = shareDraft || { requestId: newId(), self: true, id: '', other: '', type: 'Life event', text: '' };
     const error = h('p', { class: 'error', role: 'alert' });
     const note = h('p', { class: 'muted' });
-    const select = h('select', { id: 'about', onchange: (e) => { d.id = e.target.value; } }, h('option', { value: '' }, 'Choose a person'),
+    const select = h('select', { id: 'about', onchange: (e) => { d.id = e.target.value; paint(); if (d.id === OTHER) otherInput.focus(); } }, h('option', { value: '' }, 'Choose a person'), otherOption(),
       data.names.filter((p) => p.id !== data.me).sort((a, b) => a.name.localeCompare(b.name)).map((p) => h('option', { value: p.id }, p.name)));
     select.value = d.id;
+    const otherInput = h('input', { id: 'other', type: 'text', maxlength: 60, autocomplete: 'off', value: d.other, oninput: (e) => { d.other = e.target.value; } });
+    const otherField = h('div', { class: 'field' }, h('label', { for: 'other' }, 'Their name'), otherInput);
     const whoField = h('div', { class: 'field' }, h('label', { for: 'about' }, 'Person'), select);
     const text = h('textarea', { id: 'share-text', maxlength: 2000, value: d.text, oninput: (e) => { d.text = e.target.value; } });
     const paint = () => {
       whoField.hidden = d.self;
+      otherField.hidden = d.self || d.id !== OTHER;
       text.placeholder = d.type === 'Prayer request' ? HINT[d.type] : d.self ? 'New job, exams, NS, family news, or how you are doing' : 'What is happening with them, or how are they doing?';
       note.textContent = 'Only the leaders can read this, and they will see your name.' + (d.self ? '' : ' Please check that the person is happy for you to share it.');
     };
     const button = h('button', { class: 'primary', type: 'submit' }, 'Send to leaders');
     const submit = async (e) => {
       e.preventDefault();
-      error.textContent = !d.self && !d.id ? 'Choose who this is about.' : !d.text.trim() ? 'Write a short update.' : '';
-      if (!error.textContent) error.textContent = await save('shareUpdate', { requestId: d.requestId, id: d.self ? data.me : d.id, type: d.type, text: d.text }, button, 'Sending your update…', 'Sent to the leaders');
+      error.textContent = !d.self && !d.id ? 'Choose who this is about.' : !otherField.hidden && !d.other.trim() ? 'Type their name.' : !d.text.trim() ? 'Write a short update.' : '';
+      if (!error.textContent) error.textContent = await save('shareUpdate', { requestId: d.requestId, id: d.self ? data.me : d.id === OTHER ? '' : d.id, other: otherField.hidden ? '' : d.other, type: d.type, text: d.text }, button, 'Sending your update…', 'Sent to the leaders');
       if (error.textContent) return;
       shareDraft = null;
       go({ name: 'home' });
@@ -669,7 +958,7 @@
     paint();
     return [h('h1', {}, 'Add update'), h('form', { onsubmit: submit, novalidate: true },
       h('div', { class: 'field' }, h('p', { class: 'label' }, 'Who is it about?'), choices('Who is it about?', [[true, 'Myself'], [false, 'Someone else']], d.self, (v) => { d.self = v; paint(); })),
-      whoField,
+      whoField, otherField,
       h('div', { class: 'field' }, h('p', { class: 'label' }, 'What is it?'), choices('What is it?', [['Life event', 'News or how it\u2019s going'], ['Prayer request', 'Prayer']], d.type, (v) => { d.type = v; paint(); })),
       h('div', { class: 'field' }, h('label', { for: 'share-text' }, 'Update'), text, note),
       error, button)];
@@ -682,8 +971,13 @@
     if (chosen) {
       who = h('div', { class: 'list field' }, h('div', { class: 'row' }, avatar(chosen), h('span', { class: 'grow' }, chosen.name),
         h('button', { class: 'small', type: 'button', 'aria-label': 'Change person', onclick: () => { draft.id = ''; render(); document.getElementById('who').focus(); } }, 'Change')));
+    } else if (draft.id === OTHER) {
+      if (draft.type === 'Stage change') draft.type = 'Check-in'; // there is no profile to change
+      who = h('div', { class: 'field' }, h('label', { for: 'other' }, 'Their name'),
+        h('input', { id: 'other', type: 'text', maxlength: 60, autocomplete: 'off', value: draft.other, oninput: (e) => { draft.other = e.target.value; } }),
+        h('p', { class: 'after' }, h('button', { class: 'small', type: 'button', onclick: () => { draft.id = ''; render(); document.getElementById('who').focus(); } }, 'Choose from the list')));
     } else {
-      const select = h('select', { id: 'who', onchange: (e) => { draft.id = e.target.value; render(); } }, h('option', { value: '' }, 'Choose a person'),
+      const select = h('select', { id: 'who', onchange: (e) => { draft.id = e.target.value; render(); if (draft.id === OTHER) document.getElementById('other').focus(); } }, h('option', { value: '' }, 'Choose a person'), otherOption(),
         data.people.slice().sort((a, b) => a.name.localeCompare(b.name)).map((p) => h('option', { value: p.id }, p.name)));
       select.value = '';
       who = h('div', { class: 'field' }, h('label', { for: 'who' }, 'Person'), select);
@@ -697,18 +991,19 @@
     const submit = async (e) => {
       e.preventDefault();
       const d = draft;
-      const problem = !d.id ? 'Choose a person.' : !d.date ? 'Choose a date.' : d.date > data.today ? 'The date cannot be in the future.' :
+      const other = d.id === OTHER;
+      const problem = !d.id ? 'Choose a person.' : other && !d.other.trim() ? 'Type their name.' : !d.date ? 'Choose a date.' : d.date > data.today ? 'The date cannot be in the future.' :
         d.type === 'Stage change' && !d.stage ? 'Choose the new stage.' : d.type !== 'Stage change' && !d.text.trim() ? 'Write a short update.' :
         d.follow === 'pick' && !d.followUp ? 'Choose a follow-up date.' : '';
       error.textContent = problem;
-      if (!problem) error.textContent = await save('addUpdate', { requestId: d.requestId, id: d.id, type: d.type, date: d.date, text: d.text, stage: d.type === 'Stage change' ? d.stage : '', followUp: d.followUp }, button, 'Saving update for ' + person(d.id).name + '…', 'Update saved');
+      if (!problem) error.textContent = await save('addUpdate', { requestId: d.requestId, id: other ? '' : d.id, other: other ? d.other : '', type: d.type, date: d.date, text: d.text, stage: d.type === 'Stage change' ? d.stage : '', followUp: d.followUp }, button, 'Saving update for ' + (other ? d.other.trim() : person(d.id).name) + '…', 'Update saved');
       if (error.textContent) return;
       draft = null;
-      go({ name: 'profile', id: d.id, from: 'home' });
+      go(other ? { name: 'people' } : { name: 'profile', id: d.id, from: 'home' });
     };
     const button = h('button', { class: 'primary', type: 'submit' }, 'Save update');
     // Attendance will come from the attendance bot, so it is not offered here
-    const types = data.types.filter((t) => t !== 'Attended service/CG').map((t) => [t, t]);
+    const types = data.types.filter((t) => t !== 'Attended service/CG' && !(draft.id === OTHER && t === 'Stage change')).map((t) => [t, t]);
     return [h('h1', {}, 'Add update'), h('form', { onsubmit: submit, novalidate: true },
       who,
       h('p', { class: 'label' }, 'What happened?'),
