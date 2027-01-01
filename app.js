@@ -521,16 +521,17 @@
     const detail = b.settled ? 'All paid' : iOwe(b) ? (s.status === 'To pay' ? 'You owe ' + money(s.amount) : 'Add your order') : b.manage ? 'Waiting for ' + plural(n, 'person', 'people') : 'You\u2019ve paid';
     return h('button', { class: 'row', type: 'button', onclick: () => openBill(b) }, icon('receipt'), h('span', { class: 'grow' }, b.place, h('span', { class: 'sub' }, niceDate(b.date) + ' · ' + detail)), h('span', { class: 'when' }, money(b.total)));
   }
+  const billCredit = () => data.billIdeaBy && h('p', { class: 'credit' }, 'Bills idea by ' + data.billIdeaBy);
   const splitButton = () => h('button', { class: 'small', type: 'button', onclick: () => {
     billDraft = billDraft || { requestId: newId(), place: '', date: data.today, total: '', service: true, gst: true, equal: true, payer: data.billMe, ids: [data.billMe], others: [], find: '', receipt: '' };
     go({ name: 'newBill', from: view.name === 'bills' ? 'bills' : 'home' });
   } }, 'Split a bill');
   function billsCard() {
     if (!data.bills) return [];
-    if (!data.billMe) return [h('h2', {}, 'Bills'), h('div', { class: 'empty' }, isLeader() ? 'To split bills, choose your own name under Member in the Bot Access tab.' : 'To split bills, ask a leader to link your name first.')];
+    if (!data.billMe) return [h('h2', {}, 'Bills'), h('div', { class: 'empty' }, isLeader() ? 'To split bills, choose your own name under Member in the Bot Access tab.' : 'To split bills, ask a leader to link your name first.'), billCredit()];
     const open = data.bills.filter((b) => !b.settled && !iOwe(b));
     return [h('h2', {}, 'Bills'), h('div', { class: 'list' }, h('div', { class: 'row' }, icon('receipt'), h('div', { class: 'grow' }, 'Ate together?', h('span', { class: 'sub' }, 'Work out who pays what')), splitButton()), open.map(billRow)),
-      data.bills.length > 0 && h('p', { class: 'after' }, h('button', { class: 'small', type: 'button', onclick: () => go({ name: 'bills', from: 'home' }) }, 'See all bills'))];
+      data.bills.length > 0 && h('p', { class: 'after' }, h('button', { class: 'small', type: 'button', onclick: () => go({ name: 'bills', from: 'home' }) }, 'See all bills')), billCredit()];
   }
   function bills() {
     const open = data.bills.filter((b) => !b.settled);
@@ -720,7 +721,7 @@
       h('div', { class: 'field' }, h('label', { for: 'guest' }, 'Someone not in the list'), h('div', { class: 'item two' }, guest, h('button', { class: 'small', type: 'button', onclick: addGuest }, 'Add')), h('p', { class: 'muted after' }, 'Their name stays on this bill only.'), guests),
       h('div', { class: 'field' }, h('p', { class: 'label' }, 'How are you splitting it?'), choices('How are you splitting it?', [[true, 'Equally'], [false, 'By what each ate']], d.equal, (v) => { d.equal = v; paint(); })),
       data.billGroup && h('div', { class: 'field' }, h('label', { for: 'receipt' }, 'Receipt photo (optional)'), photo, h('p', { class: 'muted after' }, 'Cover any card number first. The photo goes to the Finances! topic and is not kept in the sheet.'), preview),
-      result, data.billGroup && h('p', { class: 'muted' }, 'Everyone in the Finances! topic will see the names and amounts.'), error, button)];
+      result, data.billGroup && h('p', { class: 'muted' }, 'Everyone in the Finances! topic will see the names and amounts.'), error, button), billCredit()];
   }
   // ── Prayer requests and questions ──
   const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many);

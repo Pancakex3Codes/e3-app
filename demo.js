@@ -52,7 +52,7 @@ window.E3_DEMO = function () {
   const reply = () => {
     const all = JSON.parse(JSON.stringify(data));
     const meName = all.people.find((x) => x.id === meId).name;
-    Object.assign(all, { billMe: meId, billGroup: true, bills: all.bills.filter((b) => b.by === meId || b.shares.some((s) => s.name === meName)) });
+    Object.assign(all, { billMe: meId, billGroup: true, billIdeaBy: 'Sample Gan', bills: all.bills.filter((b) => b.by === meId || b.shares.some((s) => s.name === meName)) });
     all.bills.forEach((b) => {
       b.manage = b.by === meId || b.payer === meName;
       b.iPaid = b.payer === meName;
@@ -60,7 +60,7 @@ window.E3_DEMO = function () {
       b.shares.forEach((s) => { s.me = s.name === meName; });
     });
     if (!member) return { ok: true, data: all };
-    return { ok: true, data: { role: 'member', leader: all.leader, today: all.today, feedbackAbout: all.feedbackAbout, feedbackLeaders: all.feedbackLeaders, verse: all.verse, goalYear: all.goalYear, myGoal: all.myGoal, myDetails: { ...myDetails }, myFields: kinds, me: 'E3-901', names: all.people.map((p) => ({ id: p.id, name: p.name })), sent: all.updates.filter((u) => u.by === 'Sample Amy (E3-901)').reverse(), canSend: true, canName: true, bills: all.bills, billMe: all.billMe, billGroup: true, posts: all.posts.filter((p) => !p.leadersOnly || p.mine), birthdays: all.people.filter((p) => p.birthday).map((p) => ({ name: p.name, birthday: p.birthday })) } };
+    return { ok: true, data: { role: 'member', leader: all.leader, today: all.today, feedbackAbout: all.feedbackAbout, feedbackLeaders: all.feedbackLeaders, verse: all.verse, goalYear: all.goalYear, myGoal: all.myGoal, myDetails: { ...myDetails }, myFields: kinds, me: 'E3-901', names: all.people.map((p) => ({ id: p.id, name: p.name })), sent: all.updates.filter((u) => u.by === 'Sample Amy (E3-901)').reverse(), canSend: true, canName: true, bills: all.bills, billMe: all.billMe, billGroup: true, billIdeaBy: all.billIdeaBy, posts: all.posts.filter((p) => !p.leadersOnly || p.mine), birthdays: all.people.filter((p) => p.birthday).map((p) => ({ name: p.name, birthday: p.birthday })) } };
   };
   return async (action, d) => {
     await new Promise((r) => setTimeout(r, 1200));
