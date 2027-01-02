@@ -128,15 +128,18 @@
 
   // ── Talking to the script ──
   const demoApi = demo ? window.E3_DEMO() : null;
-  async function api(action, payload) {
-    if (demoApi) return demoApi(action, payload);
+  async function api(action, payload, lite) {
+    if (demoApi) return demoApi(action, payload, lite);
+    const early = window.E3_EARLY;
+    window.E3_EARLY = null; // only good for the first load
+    if (action === 'load' && early && early.initData === initData) return early.reply;
     const stop = new AbortController();
     const timer = setTimeout(() => stop.abort(), 45000);
     try {
       // text/plain keeps this a simple request, which Apps Script needs
       const res = await fetch(window.E3_API_URL, {
         method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({ initData, action, data: payload }), signal: stop.signal,
+        body: JSON.stringify({ initData, action, data: payload, lite: !!lite }), signal: stop.signal,
       });
       return await res.json();
     } catch (e) {
@@ -145,16 +148,61 @@
       clearTimeout(timer);
     }
   }
+  // ── The last Home screen, so the app opens straight away ──
+  // Kept on this phone. Only the greeting, seats and verse: nothing about other people, no prayers and no bills.
+  const HOME_KEY = 'e3-home';
+  const account = demo ? 'demo' : String((tg && tg.initDataUnsafe && tg.initDataUnsafe.user || {}).id || '');
+  function keepHome() {
+    try { localStorage.setItem(HOME_KEY, JSON.stringify({ account, leader: data.leader, seats: data.seats && { date: data.seats.date, at: data.seats.at }, verse: data.verse && Object.assign({}, data.verse, { pickedBy: '' }) })); } catch (e) { /* storage is off or full */ }
+  }
+  function forgetHome() {
+    try { localStorage.removeItem(HOME_KEY); } catch (e) { /* storage is off */ }
+  }
+  function lastHome() {
+    try {
+      const s = JSON.parse(localStorage.getItem(HOME_KEY));
+      if (!s) return null;
+      if (!account || s.account !== account) { forgetHome(); return null; } // another Telegram account on this phone
+      const today = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10); // Singapore
+      return { saved: 'updating', today, leader: s.leader, seats: s.seats && s.seats.date >= today ? s.seats : undefined,
+        verse: s.verse && dayNumber(today) - dayNumber(s.verse.week) < 7 ? s.verse : undefined };
+    } catch (e) { return null; }
+  }
   async function load() {
-    nav.hidden = true;
-    skeletonText.textContent = 'Opening E3…';
-    main.replaceChildren(skeleton);
+    data = lastHome();
+    view = { name: 'home' };
+    if (data) render();
+    else {
+      nav.hidden = true;
+      skeletonText.textContent = 'Opening E3…';
+      main.replaceChildren(skeleton);
+    }
     const slow = setTimeout(() => { skeletonText.textContent = 'Still opening. The sheet can take a few seconds.'; }, 6000);
-    const r = await api('load');
+    const r = await api('load', undefined, true);
     clearTimeout(slow);
-    if (r.ok) { data = r.data; render(); return; }
+    if (r.ok) { data = r.data; keepHome(); render(); return; }
+    if (data && r.code === 'network') { data.saved = 'failed'; render(); return; }
+    data = null;
+    if (r.code !== 'network' && r.code !== 'server') forgetHome(); // this account may no longer have access
     if (r.code === 'pending') message('Waiting for approval', 'Your request was sent. Try again once you have been approved.', load);
     else message('Could not open the app', r.message, load);
+  }
+  // Leaders' full profiles and timelines, asked for the first time People or a profile is opened
+  let askingPeople = false;
+  let peopleProblem = '';
+  async function needPeople() {
+    if (!data.lite || askingPeople || peopleProblem) return;
+    askingPeople = true;
+    const asked = data;
+    const r = await api('people');
+    askingPeople = false;
+    if (data.lite) {
+      if (data !== asked) { needPeople(); return; } // something was saved meanwhile, so this reply is old
+      if (r.ok) Object.assign(data, r.data, { lite: false });
+      else peopleProblem = r.message || 'Something went wrong. Please try again.';
+    }
+    // Leave the People list alone while someone is typing in it
+    if (!busy && (view.name === 'profile' || (view.name === 'people' && document.activeElement.tagName !== 'INPUT'))) render();
   }
   const wait = (ms) => new Promise((done) => setTimeout(done, ms));
   /** Covers the screen while saving. Call with no text to take it away. */
@@ -171,10 +219,11 @@
     busy = true;
     cover(label);
     const slow = setTimeout(() => cover('Still saving. Please keep the app open.'), 8000);
-    const r = await api(action, payload);
+    const r = await api(action, payload, data.lite && action !== 'addUpdate'); // a saved update opens the full profile
     clearTimeout(slow);
     if (r.ok) {
       data = r.data;
+      keepHome();
       notice = r.notice || '';
       if (tg && tg.HapticFeedback && initData) tg.HapticFeedback.notificationOccurred('success');
       cover(doneLabel, true);
@@ -210,7 +259,7 @@
   function render() {
     const screens = { home, people, profile, add, edit, posts, post, newPost, goal, suggest, mine, feedback, share, bills, bill, newBill, order, seats, setSeats };
     main.replaceChildren(...screens[view.name]().filter(Boolean));
-    nav.hidden = false;
+    nav.hidden = !!data.saved;
     const tabs = [['home', 'Home', 'home'], data.posts && ['posts', 'Prayer & Q&A', 'heart'], isLeader() ? ['add', 'Add update', 'plus'] : data.names && ['share', 'Add update', 'plus'], isLeader() && ['people', 'People', 'users']].filter(Boolean);
     const at = view.name === 'post' || view.name === 'newPost' ? 'posts' : INNER.includes(view.name) ? 'home' : view.name;
     nav.replaceChildren(...tabs.map(([name, label, pic]) =>
@@ -244,7 +293,16 @@
     return h('div', { class: cls || 'chips', role: 'group', 'aria-label': label }, buttons);
   }
 
+  /** The last Home screen, shown while the latest one loads. There is nothing to tap that needs fresh data. */
+  function savedHome() {
+    return [h('h1', { class: 'tight' }, 'Hi ' + data.leader), h('p', { class: 'muted' }, WEEKDAYS[weekday(data.today)] + ', ' + niceDate(data.today)),
+      data.saved === 'failed' ? h('div', { class: 'card', role: 'status' }, h('p', {}, 'Could not get the latest. Check your internet.'), h('button', { class: 'small', type: 'button', onclick: load }, 'Try again'))
+        : h('p', { class: 'loading' }, h('span', { class: 'spinner', 'aria-hidden': 'true' }), h('span', { role: 'status' }, 'Getting the latest…')),
+      ...seatsCard(), ...verseCard(), data.saved !== 'failed' && bones()];
+  }
+  const bones = () => h('div', { 'aria-hidden': 'true' }, skeleton.querySelector('.list').cloneNode(true));
   function home() {
+    if (data.saved) return savedHome();
     const leads = isLeader();
     const filters = [['all', 'All'], leads && ['checkins', 'Check-ins'], leads && ['followups', 'Follow-ups'], data.feedback && data.feedback.length && ['feedback', 'Feedback'], data.posts && ['prayer', 'Prayer'], data.posts && ['questions', 'Questions'], data.bills && ['bills', 'Bills'], ['birthdays', 'Birthdays']].filter(Boolean);
     const show = (name) => homeShow === 'all' || homeShow === name;
@@ -317,7 +375,7 @@
     if (s === undefined) return [];
     return [h('div', { class: 'list seat-card' }, h('div', { class: 'row' }, icon('pin'),
       h('div', { class: 'grow' }, s ? 'We\u2019re at ' + seatWords(s.at) : 'Where we\u2019re sitting', h('span', { class: 'sub' }, s ? [s.date === data.today ? 'Today' : seatDay(s.date), seatSide(s.at)].filter(Boolean).join(' · ') : 'Not set for the next service yet')),
-      h('button', { class: 'small', type: 'button', 'aria-label': s ? 'See the seat map' : 'Set where we are sitting', onclick: s ? () => go({ name: 'seats' }) : startSeats }, s ? 'Map' : 'Set')))];
+      !data.saved && h('button', { class: 'small', type: 'button', 'aria-label': s ? 'See the seat map' : 'Set where we are sitting', onclick: s ? () => go({ name: 'seats' }) : startSeats }, s ? 'Map' : 'Set')))];
   }
   function seats() {
     const s = data.seats;
@@ -437,7 +495,7 @@
   function verseCard() {
     if (data.verse === undefined) return [];
     const v = data.verse;
-    const suggestButton = h('button', { class: 'small', type: 'button', onclick: () => { verseDraft = verseDraft || { ref: '', text: '', why: '', requestId: newId() }; go({ name: 'suggest' }); } }, 'Suggest a verse');
+    const suggestButton = !data.saved && h('button', { class: 'small', type: 'button', onclick: () => { verseDraft = verseDraft || { ref: '', text: '', why: '', requestId: newId() }; go({ name: 'suggest' }); } }, 'Suggest a verse');
     if (!v) return [h('h2', {}, 'Memory verse'), h('div', { class: 'card' }, h('p', { class: 'muted' }, 'No verse planned for this week yet.'), h('div', { class: 'acts' }, suggestButton))].concat(verseIdeas());
     const words = h('p', { class: 'verse' });
     const LABELS = ['Hide some words', 'Hide more', 'Hide all', 'Show all'];
@@ -633,7 +691,7 @@
   }
   const billCredit = () => data.billIdeaBy && h('p', { class: 'credit' }, 'Bills idea by ' + data.billIdeaBy);
   const splitButton = () => h('button', { class: 'small', type: 'button', onclick: () => {
-    billDraft = billDraft || { requestId: newId(), place: '', date: data.today, total: '', service: true, gst: true, equal: true, payer: data.billMe, ids: [data.billMe], others: [], find: '', receipt: '' };
+    billDraft = billDraft || { requestId: newId(), place: '', date: data.today, total: '', before: false, service: true, gst: true, equal: true, payer: data.billMe, ids: [data.billMe], others: [], find: '', receipt: '' };
     go({ name: 'newBill', from: view.name === 'bills' ? 'bills' : 'home' });
   } }, 'Split a bill');
   function billsCard() {
@@ -745,6 +803,11 @@
     const place = h('input', { id: 'place', type: 'text', maxlength: 60, autocomplete: 'off', placeholder: 'Such as Hai Di Lao', value: d.place, oninput: (e) => { d.place = e.target.value; } });
     const date = h('input', { id: 'bill-date', type: 'date', max: data.today, value: d.date, onchange: (e) => { d.date = e.target.value; } });
     const total = h('input', { id: 'total', type: 'text', inputmode: 'decimal', autocomplete: 'off', placeholder: '0.00', value: d.total, oninput: (e) => { d.total = e.target.value; paint(); } });
+    const fullTotal = () => (d.before ? charged(cents(d.total), d.service ? SERVICE : 0, d.gst ? GST : 0).total : cents(d.total));
+    const totalLabel = h('label', { for: 'total' });
+    const totalNote = h('p', { class: 'muted after' });
+    const chargesLabel = h('p', { class: 'label' });
+    const chargesNote = h('p', { class: 'muted' });
     const payer = h('select', { id: 'payer', onchange: (e) => { d.payer = e.target.value; paint(); } });
     const drawPayer = () => {
       payer.replaceChildren(...names.filter((p) => !quiet(p) || p.id === data.billMe || p.id === d.payer || d.ids.includes(p.id)).map((p) => h('option', { value: p.id }, p.name + (p.id === data.billMe ? ' (you)' : ''))));
@@ -800,25 +863,29 @@
     const result = h('div', { class: 'card', role: 'status' });
     const paint = () => {
       const count = d.ids.length + d.others.length;
-      const t = cents(d.total);
+      const t = fullTotal();
+      totalLabel.textContent = d.before ? 'Amount before charges' : 'Final total on the receipt';
+      totalNote.textContent = d.before ? 'The subtotal for food and drinks. The app adds the charges below.' : 'The full amount paid, with all charges.';
+      chargesLabel.textContent = d.before ? 'Charges to add' : 'Charges in the total';
+      chargesNote.textContent = d.before ? 'Turn off any that were not charged.' : 'Turn off any that are not on the receipt.';
       picked.textContent = count ? plural(count, 'person', 'people') + ': ' + d.ids.map(nameOf).concat(d.others).join(', ') : 'Nobody chosen yet.';
       result.hidden = !t || !count;
       const service = d.service ? SERVICE : 0;
       const gst = d.gst ? GST : 0;
       const each = Math.floor(t / (count || 1));
-      result.replaceChildren(...(d.equal ? [h('p', { class: 'label' }, 'Each person pays'), h('p', { class: 'big' }, money(each)), service || gst ? sums(unpack(each, service, gst), service, gst, 'Each') : '',
+      result.replaceChildren(...(d.before ? [h('p', { class: 'label' }, 'Whole bill'), sums(charged(cents(d.total), service, gst), service, gst, 'Total'), h('p', { class: 'muted' }, 'Check this against the receipt. It can differ by a cent or two.')] : []).concat(d.equal ? [h('p', { class: 'label' }, 'Each person pays'), h('p', { class: 'big' }, money(each)), service || gst ? sums(unpack(each, service, gst), service, gst, 'Each') : '',
         t - each * count ? h('p', { class: 'muted' }, nameOf(d.payer) + ' covers the leftover ' + plural(t - each * count, 'cent', 'cents') + '.') : '']
-        : [h('p', { class: 'label' }, 'Everyone adds their own order'), service || gst ? sums(unpack(t, service, gst), service, gst, 'Total') : '', h('p', { class: 'muted' }, 'The app adds the charges to each order. You can add orders for people who are not in the app.')]).filter(Boolean));
+        : [h('p', { class: 'label' }, 'Everyone adds their own order'), !d.before && (service || gst) ? sums(unpack(t, service, gst), service, gst, 'Total') : '', h('p', { class: 'muted' }, 'The app adds the charges to each order. You can add orders for people who are not in the app.')]).filter(Boolean));
     };
     const button = h('button', { class: 'primary', type: 'submit' }, data.billGroup ? 'Save and send to Finances!' : 'Save bill');
     const submit = async (e) => {
       e.preventDefault();
       if (guest.value.trim()) addGuest();
-      error.textContent = !d.place.trim() ? 'Type where you ate.' : !d.date || d.date > data.today ? 'Choose a date that is not in the future.' : !cents(d.total) ? 'Type the total, such as 71.95.' :
-        cents(d.total) > 1000000 ? 'The total can be up to $10,000.' : !d.ids.some((id) => id !== d.payer) && !d.others.length ? 'Choose someone besides the person who paid.' : d.ids.length + d.others.length > 30 ? 'Choose up to 30 people.' : '';
+      error.textContent = !d.place.trim() ? 'Type where you ate.' : !d.date || d.date > data.today ? 'Choose a date that is not in the future.' : !cents(d.total) ? 'Type the ' + (d.before ? 'amount' : 'total') + ', such as 71.95.' :
+        fullTotal() > 1000000 ? 'The total can be up to $10,000.' : !d.ids.some((id) => id !== d.payer) && !d.others.length ? 'Choose someone besides the person who paid.' : d.ids.length + d.others.length > 30 ? 'Choose up to 30 people.' : '';
       if (error.textContent) return;
       const before = new Set(data.bills.map((b) => b.id));
-      error.textContent = await save('addBill', { requestId: d.requestId, place: d.place, date: d.date, total: cents(d.total), service: d.service, gst: d.gst, equal: d.equal, payer: d.payer,
+      error.textContent = await save('addBill', { requestId: d.requestId, place: d.place, date: d.date, total: fullTotal(), service: d.service, gst: d.gst, equal: d.equal, payer: d.payer,
         people: d.ids.map((id) => ({ id })).concat(d.others.map((other) => ({ other }))), receipt: data.billGroup ? d.receipt : '' }, button, data.billGroup ? 'Saving and sending the bill…' : 'Saving the bill…', 'Bill saved');
       if (error.textContent) return;
       billDraft = null;
@@ -827,8 +894,10 @@
     };
     drawPeople(); drawPayer(); drawGuests(); paint();
     return [backButton(), h('h1', {}, 'Split a bill'), h('form', { onsubmit: submit, novalidate: true },
-      field('Where did you eat?', 'place', place), field('Date', 'bill-date', date), field('Final total on the receipt', 'total', total, h('p', { class: 'muted after' }, 'The full amount paid, with all charges.')),
-      h('div', { class: 'field' }, h('p', { class: 'label' }, 'Charges in the total'), h('div', { class: 'chips', role: 'group', 'aria-label': 'Charges in the total' }, toggle('service', 'Service charge ' + SERVICE + '%'), toggle('gst', 'GST ' + GST + '%')), h('p', { class: 'muted' }, 'Turn off any that are not on the receipt.')),
+      field('Where did you eat?', 'place', place), field('Date', 'bill-date', date), 
+      h('div', { class: 'field' }, h('p', { class: 'label' }, 'Which amount are you typing?'), choices('Which amount are you typing?', [[false, 'Final total'], [true, 'Before charges']], d.before, (v) => { d.before = v; paint(); })),
+      h('div', { class: 'field' }, totalLabel, total, totalNote),
+      h('div', { class: 'field' }, chargesLabel, h('div', { class: 'chips', role: 'group', 'aria-label': 'Charges' }, toggle('service', 'Service charge ' + SERVICE + '%'), toggle('gst', 'GST ' + GST + '%')), chargesNote),
       field('Who paid the bill?', 'payer', payer),
       h('div', { class: 'field' }, h('p', { class: 'label' }, 'Who ate?'), h('div', { class: 'search' }, icon('search'), h('input', { type: 'search', 'aria-label': 'Search names', placeholder: 'Search names', value: d.find, oninput: (e) => { d.find = e.target.value; drawPeople(); } })), people, picked, names.some(quiet) && h('p', { class: 'muted after' }, 'Can\u2019t see someone? Search for their name.')),
       h('div', { class: 'field' }, h('label', { for: 'guest' }, 'Someone not in the list'), h('div', { class: 'item two' }, guest, h('button', { class: 'small', type: 'button', onclick: addGuest }, 'Add')), h('p', { class: 'muted after' }, 'Their name stays on this bill only.'), guests),
@@ -966,6 +1035,7 @@
   }
 
   function people() {
+    needPeople();
     const others = data.updates.filter((u) => u.name).sort((x, y) => y.date.localeCompare(x.date) || y.row - x.row);
     const results = h('div', {});
     const draw = () => {
@@ -1009,6 +1079,7 @@
   function profile() {
     const p = person(view.id);
     if (!p) return [h('div', { class: 'empty' }, 'This person is no longer in the list.')];
+    needPeople();
     const b = nextBirthday(p);
     const d = p.details;
     const quick = [['cake', 'Birthday', p.birthday && [p.birthday.day + ' ' + MONTHS[p.birthday.month - 1], b && b.turning && 'turns ' + b.turning, d['Birthday Cake']].filter(Boolean).join(' · ')],
@@ -1022,8 +1093,12 @@
     return [
       backButton(),
       h('div', { class: 'person' }, avatar(p), h('div', { class: 'grow' }, h('h1', {}, p.name), h('span', { class: 'sub' }, [d.Activity, checkIn].filter(Boolean).join(' · '))),
-        h('button', { class: 'iconic', type: 'button', 'aria-label': 'Edit details', onclick: () => go({ name: 'edit', id: p.id, from: view.from }) }, icon('edit'))),
+        !data.lite && h('button', { class: 'iconic', type: 'button', 'aria-label': 'Edit details', onclick: () => go({ name: 'edit', id: p.id, from: view.from }) }, icon('edit'))),
       journey(d.Status) || (d.Status && h('div', { class: 'card' }, pill(d.Status))),
+    ].concat(data.lite ? [peopleProblem
+      ? h('div', { class: 'card', role: 'status' }, h('p', {}, peopleProblem), h('button', { class: 'small', type: 'button', onclick: () => { peopleProblem = ''; render(); } }, 'Try again'))
+      : h('div', {}, h('p', { class: 'loading' }, h('span', { class: 'spinner', 'aria-hidden': 'true' }), h('span', { role: 'status' }, 'Getting their details…')), bones()),
+    ] : [
       p.goal && h('div', { class: 'card' }, h('span', { class: 'sub' }, data.goalYear + ' goal'), h('div', { class: 'note' }, p.goal)),
       p.pointB && h('div', { class: 'card' }, h('span', { class: 'sub' }, 'Point B'), h('div', { class: 'note' }, p.pointB)),
       quick.length > 0 && h('h2', {}, 'Good to know'),
@@ -1033,8 +1108,7 @@
       list(history.map((u) => h('div', { class: 'row start' }, icon(TYPE_ICON[u.type] || 'message'), h('div', { class: 'grow' }, h('div', { class: 'note' }, u.text),
         h('span', { class: 'sub' }, [typeName(u.type), niceDate(u.date), u.by.replace(BY_MEMBER, '')].filter(Boolean).join(' · ')),
         u.followUp && h('span', { class: 'sub' }, 'Follow-up ' + niceDate(u.followUp) + (u.followUpStatus === 'Done' ? ', done' : ''))))), 'No updates yet.'),
-      h('div', { class: 'stick' }, h('button', { class: 'primary', type: 'button', onclick: () => logFor(p) }, 'Add update')),
-    ];
+    ], h('div', { class: 'stick' }, h('button', { class: 'primary', type: 'button', onclick: () => logFor(p) }, 'Add update')));
   }
 
   const quiet = (p) => (p.details ? !isCurrent(p) : !!p.more); // inactive people only show when searched for or chosen

@@ -51,6 +51,7 @@ window.E3_DEMO = function () {
   ['Brought By', 'First Visit'].forEach((k) => delete kinds[k]);
   const myDetails = { 'Birthday Cake': 'Durian mousse' };
   const meId = member ? 'E3-901' : 'E3-902';
+  let lite = false;
   const reply = () => {
     const all = JSON.parse(JSON.stringify(data));
     const meName = all.people.find((x) => x.id === meId).name;
@@ -61,10 +62,16 @@ window.E3_DEMO = function () {
       b.settled = !b.shares.some((s) => s.status === 'To pay' || s.status === 'Needs order');
       b.shares.forEach((s) => { s.me = s.name === meName; });
     });
-    if (!member) return { ok: true, data: all };
+    if (!member && lite) {
+      const home = ['Activity', 'Status', 'Birthday Cake', 'Work Schedule / Off Days'];
+      all.people = all.people.map(({ id, name, birthday, birthYear, lastCheckIn, due, state, details }) => ({ id, name, birthday, birthYear, lastCheckIn, due, state, details: Object.fromEntries(home.map((k) => [k, details[k] || ''])) }));
+      all.updates = all.updates.filter((u) => u.followUp && u.followUpStatus !== 'Done');
+    }
+    if (!member) return { ok: true, data: Object.assign(all, { lite }) };
     return { ok: true, data: { role: 'member', leader: all.leader, today: all.today, feedbackAbout: all.feedbackAbout, feedbackLeaders: all.feedbackLeaders, verse: all.verse, seats: all.seats, lastSeats: all.lastSeats, goalYear: all.goalYear, myGoal: all.myGoal, myDetails: { ...myDetails }, myFields: kinds, me: 'E3-901', names: all.people.map((p) => ({ id: p.id, name: p.name, more: p.details.Activity === 'Inactive' })), sent: all.updates.filter((u) => u.by === 'Sample Amy (E3-901)').reverse(), canSend: true, canName: true, bills: all.bills, billMe: all.billMe, billGroup: true, billIdeaBy: all.billIdeaBy, posts: all.posts.filter((p) => !p.leadersOnly || p.mine), birthdays: all.people.filter((p) => p.birthday).map((p) => ({ name: p.name, birthday: p.birthday })) } };
   };
-  return async (action, d) => {
+  return async (action, d, wantLite) => {
+    lite = !!wantLite;
     await new Promise((r) => setTimeout(r, 1200));
     const p = d && data.people.find((x) => x.id === d.id);
     if (action === 'addUpdate') {
