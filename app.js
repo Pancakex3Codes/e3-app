@@ -28,6 +28,7 @@
     userplus: 'M9 5a3.500 3.500 0 1 0 0 7 3.500 3.500 0 0 0 0-7zM3 20c0-3.500 2.500-5 6-5s6 1.500 6 5M19 8v6M16 11h6',
     edit: 'M5 19l1-4L16.500 4.500l3 3L9 18zM14.500 6.500l3 3', cake: 'M4 20v-8h16v8zM4 16c2 1.500 3.500 1.500 5 0s3.500-1.500 5 0 4 1.500 6 0M12 12V8M12 5v.01',
     calendar: 'M5 6h14v14H5zM5 10h14M9 3v4M15 3v4', alert: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 8v5M12 16v.01',
+    pin: 'M12 21c-4-5-6.500-8-6.500-11.500a6.500 6.500 0 0 1 13 0C18.500 13 16 16 12 21zM12 7.500a2 2 0 1 0 0 4 2 2 0 0 0 0-4z',
     receipt: 'M6 3v18l2-1.500 2 1.500 2-1.500 2 1.500 2-1.500 2 1.500V3zM9 8h6M9 12h6',
     heart: 'M12 20l-7-7a4.500 4.500 0 0 1 7-5.500A4.500 4.500 0 0 1 19 13z', message: 'M4 5h16v11H11l-4 4v-4H4z',
     trend: 'M4 17l6-6 4 4 6-7M15 8h5v5', star: 'M12 4l2.400 5 5.600.8-4 3.900 1 5.500-5-2.700-5 2.700 1-5.500-4-3.900 5.600-.8z', flag: 'M6 21V4h12l-3 4 3 4H6',
@@ -47,6 +48,7 @@
   let shareDraft = null;
   let billDraft = null;
   let orderDraft = null;
+  let seatDraft = null;
   let hideLevel = 0;
   let homeShow = 'all';
   let postShow = 'Prayer request';
@@ -60,6 +62,7 @@
       if (v === null || v === undefined || v === false) return;
       if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
       else if (k === 'value') el.value = v;
+      else if (k === 'style') Object.assign(el.style, v); // the page's security rule blocks style attributes
       else el.setAttribute(k, v === true ? '' : v);
     });
     kids.flat().forEach((c) => { if (c !== null && c !== undefined && c !== false && c !== '') el.append(c); });
@@ -201,11 +204,11 @@
   }
   function back() {
     if (busy) return;
-    go(view.name === 'edit' ? { name: 'profile', id: view.id, from: view.from } : view.name === 'order' ? { name: 'bill', id: view.id, from: view.from } : { name: view.from || 'home' });
+    go(view.name === 'setSeats' && data.seats ? { name: 'seats' } : view.name === 'edit' ? { name: 'profile', id: view.id, from: view.from } : view.name === 'order' ? { name: 'bill', id: view.id, from: view.from } : { name: view.from || 'home' });
   }
-  const INNER = ['goal', 'suggest', 'mine', 'feedback', 'bills', 'bill', 'newBill', 'order']; // screens opened from Home
+  const INNER = ['goal', 'suggest', 'mine', 'feedback', 'bills', 'bill', 'newBill', 'order', 'seats', 'setSeats']; // screens opened from Home
   function render() {
-    const screens = { home, people, profile, add, edit, posts, post, newPost, goal, suggest, mine, feedback, share, bills, bill, newBill, order };
+    const screens = { home, people, profile, add, edit, posts, post, newPost, goal, suggest, mine, feedback, share, bills, bill, newBill, order, seats, setSeats };
     main.replaceChildren(...screens[view.name]().filter(Boolean));
     nav.hidden = false;
     const tabs = [['home', 'Home', 'home'], data.posts && ['posts', 'Prayer & Q&A', 'heart'], isLeader() ? ['add', 'Add update', 'plus'] : data.names && ['share', 'Add update', 'plus'], isLeader() && ['people', 'People', 'users']].filter(Boolean);
@@ -249,6 +252,7 @@
       h('h1', { class: 'tight' }, 'Hi ' + data.leader),
       h('p', { class: 'muted' }, WEEKDAYS[weekday(data.today)] + ', ' + niceDate(data.today)),
       ...billsDue(),
+      ...seatsCard(),
       choices('Show on Home', filters, homeShow, (v) => { homeShow = v; render(); main.querySelector('[aria-pressed=true]').focus({ preventScroll: true }); }),
     ].concat(leads ? pastoral(show) : [],
       homeShow === 'all' ? verseCard() : [],
@@ -263,6 +267,112 @@
       homeShow === 'all' ? feedbackCard() : []);
   }
   // ── Feedback ──
+  // ── Where the CG sits in church ──
+  // [name, left, top, width, height, rows, where row 1 is]. Places are on a 600 x 1160 plan with the stage at the top.
+  // Row counts are estimates; changing one here is all it takes (the script accepts up to 20).
+  const SECTIONS = [
+    ['A1', 195, 122, 97, 456, 16, 'top'], ['A2', 80, 122, 97, 105, 4, 'right'], ['A3', 80, 240, 97, 106, 4, 'right'], ['A4', 80, 360, 97, 105, 4, 'right'],
+    ['C1', 388, 122, 97, 456, 16, 'top'], ['C2', 503, 122, 97, 105, 4, 'left'], ['C3', 503, 240, 97, 106, 4, 'left'], ['C4', 503, 360, 97, 105, 4, 'left'],
+    ['B1', 80, 479, 97, 347, 11, 'top'], ['B2', 189, 608, 80, 218, 7, 'top'], ['B3', 280, 608, 119, 218, 7, 'top'], ['B4', 411, 608, 80, 218, 7, 'top'], ['B5', 503, 479, 97, 347, 11, 'top'],
+    ['D1', 80, 839, 97, 245, 10, 'top'], ['D2', 189, 839, 146, 135, 6, 'top'], ['D3', 345, 839, 146, 135, 6, 'top'], ['D4', 503, 839, 97, 245, 10, 'top'], ['D5', 189, 988, 85, 97, 3, 'top'], ['D6', 406, 988, 85, 97, 3, 'top'],
+    ['E', 0, 479, 70, 171, 6, 'top'],
+  ];
+  const LANDMARKS = [['', 309, 0, 60, 578, 'stage'], ['Stage', 202, 38, 277, 63, 'stage'], ['Drums', 80, 38, 97, 39, 'mark'], ['Keyboard', 486, 38, 114, 39, 'mark'], ['Door', 142, 1121, 91, 39, 'mark'], ['Sound', 286, 1045, 108, 39, 'stage'], ['Door', 448, 1121, 91, 39, 'mark']];
+  const seatKey = (section, row) => section + ' row ' + row;
+  const rowsIn = (at, section) => at.filter((s) => s.startsWith(section + ' row ')).map((s) => Number(s.split(' row ')[1])).sort((a, b) => a - b);
+  /** "B5, rows 1–2 and 4". */
+  function seatWords(at) {
+    return SECTIONS.map(([name]) => {
+      const runs = [];
+      rowsIn(at, name).forEach((n) => { const last = runs[runs.length - 1]; if (last && last[1] === n - 1) last[1] = n; else runs.push([n, n]); });
+      const text = runs.map(([a, b]) => (a === b ? a : a + '–' + b));
+      return runs.length && name + (runs.length > 1 || runs[0][0] !== runs[0][1] ? ', rows ' : ', row ') + (text.length > 1 ? text.slice(0, -1).join(', ') + ' and ' + text[text.length - 1] : text[0]);
+    }).filter(Boolean).join('; ');
+  }
+  function seatSide(at) {
+    const spots = SECTIONS.filter(([name]) => rowsIn(at, name).length).map(([, left, , width]) => left + width / 2);
+    return spots.length && spots.every((x) => x > 350) ? 'Keyboard side' : spots.length && spots.every((x) => x < 328) ? 'Drums side' : '';
+  }
+  const placed = ([left, top, width, height]) => ({ left: left / 6 + '%', top: top / 11.6 + '%', width: width / 6 + '%', height: height / 11.6 + '%' });
+  /** The plan of the hall. With pick, each section is a button. */
+  function seatMap(at, pick, open) {
+    return h('div', { class: 'hall', role: pick ? 'group' : 'img', 'aria-label': pick ? 'Choose a section' : 'Map of the hall. We are at ' + seatWords(at) },
+      LANDMARKS.map(([text, l, t, w, ht, cls]) => h('span', { class: 'place ' + cls, style: placed([l, t, w, ht]), 'aria-hidden': 'true' }, text)),
+      SECTIONS.map(([name, l, t, w, ht, count, first]) => {
+        const chosen = rowsIn(at, name);
+        return h(pick ? 'button' : 'span', { class: 'block from-' + first + (chosen.length ? ' ours' : ''), style: placed([l, t, w, ht]), type: pick && 'button',
+          'aria-pressed': pick && String(open === name), 'aria-label': pick && (chosen.length ? seatWords(at.filter((s) => s.startsWith(name + ' row '))) + ' chosen' : name), onclick: pick && (() => pick(name)) },
+          Array.from({ length: count }, (_, i) => h('i', { class: chosen.includes(i + 1) && 'on' })), h('b', {}, name));
+      }));
+  }
+  const startSeats = () => {
+    const now = data.seats;
+    const at = now ? now.at : data.lastSeats || [];
+    seatDraft = { date: now ? now.date : plusDays((7 - weekday(data.today)) % 7), at: at.slice(), note: now ? now.note : '', open: (SECTIONS.find(([name]) => rowsIn(at, name).length) || [''])[0] };
+    go({ name: 'setSeats' });
+  };
+  const seatDay = (s) => WEEKDAYS[weekday(s)].slice(0, 3) + ', ' + niceDate(s);
+  function seatsCard() {
+    const s = data.seats;
+    if (s === undefined) return [];
+    return [h('div', { class: 'list seat-card' }, h('div', { class: 'row' }, icon('pin'),
+      h('div', { class: 'grow' }, s ? 'We\u2019re at ' + seatWords(s.at) : 'Where we\u2019re sitting', h('span', { class: 'sub' }, s ? [s.date === data.today ? 'Today' : seatDay(s.date), seatSide(s.at)].filter(Boolean).join(' · ') : 'Not set for the next service yet')),
+      h('button', { class: 'small', type: 'button', 'aria-label': s ? 'See the seat map' : 'Set where we are sitting', onclick: s ? () => go({ name: 'seats' }) : startSeats }, s ? 'Map' : 'Set')))];
+  }
+  function seats() {
+    const s = data.seats;
+    return [backButton(), h('h1', { class: 'tight' }, seatWords(s.at)),
+      h('p', { class: 'muted' }, [s.date === data.today ? 'Today' : seatDay(s.date), seatSide(s.at)].filter(Boolean).join(' · ')),
+      s.note && h('p', { class: 'note' }, s.note),
+      seatMap(s.at), h('p', { class: 'muted after' }, 'Rows are an estimate. Row 1 is nearest the stage.'),
+      h('div', { class: 'acts' }, h('button', { class: 'small', type: 'button', onclick: startSeats }, 'Change'))];
+  }
+  function setSeats() {
+    const d = seatDraft;
+    const error = h('p', { class: 'error', role: 'alert' });
+    const map = h('div', {});
+    const rows = h('div', { class: 'field seat-rows' });
+    const words = h('p', { class: 'label chosen', 'aria-live': 'polite' });
+    const paint = () => {
+      const focused = map.contains(document.activeElement);
+      map.replaceChildren(seatMap(d.at, (name) => { d.open = name; paint(); rows.scrollIntoView({ block: 'nearest' }); }, d.open));
+      if (focused) map.querySelector('[aria-pressed=true]').focus({ preventScroll: true });
+      words.textContent = d.at.length ? 'Chosen: ' + seatWords(d.at) : 'Nothing chosen yet';
+      const section = SECTIONS.find(([name]) => name === d.open);
+      if (!section) { rows.replaceChildren(h('p', { class: 'muted' }, 'Tap a section on the map to choose its rows.')); return; }
+      rows.replaceChildren(h('p', { class: 'label' }, 'Rows in ' + d.open), h('div', { class: 'chips', role: 'group', 'aria-label': 'Rows in ' + d.open },
+        Array.from({ length: section[5] }, (_, i) => {
+          const key = seatKey(d.open, i + 1);
+          return h('button', { class: 'chip', type: 'button', 'aria-label': 'Row ' + (i + 1), 'aria-pressed': String(d.at.includes(key)), onclick: () => {
+            d.at = d.at.includes(key) ? d.at.filter((x) => x !== key) : d.at.concat(key);
+            paint();
+            rows.querySelectorAll('.chip')[i].focus({ preventScroll: true });
+          } }, String(i + 1));
+        })), h('p', { class: 'muted' }, 'Row 1 is nearest the stage.'));
+    };
+    const send = async (at, button, label, done) => {
+      error.textContent = '';
+      error.textContent = await save('saveSeats', { date: d.date, at, note: d.note }, button, label, done);
+      if (!error.textContent) go({ name: 'home' });
+    };
+    const button = h('button', { class: 'primary', type: 'submit' }, 'Save location');
+    const submit = (e) => {
+      e.preventDefault();
+      if (!d.at.length) { error.textContent = 'Choose at least one row.'; return; }
+      if (!d.date || d.date < data.today) { error.textContent = 'Choose today or a later date.'; return; }
+      send(d.at, button, 'Saving the location…', 'Location saved');
+    };
+    const remove = data.seats && h('button', { class: 'small', type: 'button', onclick: () => {
+      if (remove.dataset.sure) send([], remove, 'Removing the location…', 'Location removed');
+      else { remove.dataset.sure = '1'; remove.textContent = 'Tap again to remove'; }
+    } }, 'Remove location');
+    paint();
+    return [backButton(), h('h1', {}, 'Where we\u2019re sitting'), h('form', { onsubmit: submit, novalidate: true },
+      h('div', { class: 'field' }, h('label', { for: 'seat-date' }, 'Service date'), h('input', { id: 'seat-date', type: 'date', min: data.today, value: d.date, oninput: (e) => { d.date = e.target.value; } })),
+      map, rows, words,
+      h('div', { class: 'field' }, h('label', { for: 'seat-note' }, 'Note (optional)'), h('input', { id: 'seat-note', maxlength: 100, placeholder: 'e.g. Look for us near the aisle', value: d.note, oninput: (e) => { d.note = e.target.value; } })),
+      error, button, remove && h('div', { class: 'acts' }, remove))];
+  }
   function feedbackCard() {
     if (!data.feedbackAbout) return [];
     const start = () => { feedbackDraft = feedbackDraft || { requestId: newId(), about: '', text: '', anonymous: null, leaders: [] }; go({ name: 'feedback' }); };

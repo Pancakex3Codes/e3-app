@@ -43,6 +43,8 @@ window.E3_DEMO = function () {
       owes('S-1', 'Sample Ben', 'Paid the bill', 1439), owes('S-2', 'Sample Amy', 'To pay', 1439), owes('S-3', 'Sample Cara', 'Paid', 1439), owes('S-4', 'Sample Dan', 'To pay', 1439), owes('S-5', 'Sample Zoe', 'To pay', 1439, [], { inApp: false })] },
     { id: 'B-2', date: day(-2), place: 'Sample Cafe', total: 2878, equal: false, service: 10, gst: 9, payer: 'Sample Cara', by: 'E3-903', sent: true, receipt: false, shares: [
       owes('S-6', 'Sample Cara', 'Paid the bill', 1439, [{ name: 'Pasta', cents: 1200 }]), owes('S-7', 'Sample Amy', 'Needs order', 0)] }];
+  data.seats = { date: day((7 - new Date().getDay()) % 7), at: ['B5 row 1', 'B5 row 2'], note: 'Look for the sample banner.' };
+  data.lastSeats = data.seats.at;
   const member = new URLSearchParams(location.search).get('as') === 'member';
   if (member) data.leader = 'Sample Amy';
   const kinds = { ...data.fields, 'Telegram': 'text', 'Preferred Contact': ['Telegram', 'WhatsApp', 'Call', 'In person'] };
@@ -60,7 +62,7 @@ window.E3_DEMO = function () {
       b.shares.forEach((s) => { s.me = s.name === meName; });
     });
     if (!member) return { ok: true, data: all };
-    return { ok: true, data: { role: 'member', leader: all.leader, today: all.today, feedbackAbout: all.feedbackAbout, feedbackLeaders: all.feedbackLeaders, verse: all.verse, goalYear: all.goalYear, myGoal: all.myGoal, myDetails: { ...myDetails }, myFields: kinds, me: 'E3-901', names: all.people.map((p) => ({ id: p.id, name: p.name, more: p.details.Activity === 'Inactive' })), sent: all.updates.filter((u) => u.by === 'Sample Amy (E3-901)').reverse(), canSend: true, canName: true, bills: all.bills, billMe: all.billMe, billGroup: true, billIdeaBy: all.billIdeaBy, posts: all.posts.filter((p) => !p.leadersOnly || p.mine), birthdays: all.people.filter((p) => p.birthday).map((p) => ({ name: p.name, birthday: p.birthday })) } };
+    return { ok: true, data: { role: 'member', leader: all.leader, today: all.today, feedbackAbout: all.feedbackAbout, feedbackLeaders: all.feedbackLeaders, verse: all.verse, seats: all.seats, lastSeats: all.lastSeats, goalYear: all.goalYear, myGoal: all.myGoal, myDetails: { ...myDetails }, myFields: kinds, me: 'E3-901', names: all.people.map((p) => ({ id: p.id, name: p.name, more: p.details.Activity === 'Inactive' })), sent: all.updates.filter((u) => u.by === 'Sample Amy (E3-901)').reverse(), canSend: true, canName: true, bills: all.bills, billMe: all.billMe, billGroup: true, billIdeaBy: all.billIdeaBy, posts: all.posts.filter((p) => !p.leadersOnly || p.mine), birthdays: all.people.filter((p) => p.birthday).map((p) => ({ name: p.name, birthday: p.birthday })) } };
   };
   return async (action, d) => {
     await new Promise((r) => setTimeout(r, 1200));
@@ -101,6 +103,7 @@ window.E3_DEMO = function () {
       data.bills.unshift({ id: 'B-' + Date.now(), date: d.date, place: d.place, total: d.total, equal: d.equal, service: d.service ? 10 : 0, gst: d.gst ? 9 : 0, payer: paid, by: meId, sent: true, receipt: !!d.receipt,
         shares: names.map((n, i) => owes('S-' + Date.now() + i, n, n === paid ? 'Paid the bill' : d.equal ? 'To pay' : 'Needs order', d.equal ? (n === paid ? d.total - each * owing : each) : 0, [], { inApp: !!d.people[i].id })) });
     }
+    if (action === 'saveSeats') data.seats = d.at.length ? { date: d.date, at: d.at, note: d.note } : null;
     if (action === 'addFeedback') data.feedback.unshift({ id: 'F-' + Date.now(), date: day(0), about: d.about, text: d.text, name: d.anonymous ? 'Anonymous' : data.leader, sharedWith: d.leaders.join(', '), canFinish: !d.anonymous });
     if (action === 'finishFeedback') data.feedback = data.feedback.filter((f) => f.id !== d.id);
     return reply();
